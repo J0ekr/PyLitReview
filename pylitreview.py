@@ -2,7 +2,8 @@ import time
 import tqdm
 import math
 import random
-import glob 
+import re
+import glob
 import os
 
 import numpy as np
@@ -129,6 +130,35 @@ def print_debug (text, level=1):
     if DEBUG >= level:
         print(text)
 
+def monthFromDate(value):
+    """
+    Extract the month (1-12) from a 'YYYY-MM-DD' value, e.g. the DateStart/
+    DateEnd columns PyLitReview_GenerateJobs.py writes when an exact date
+    (not just a year) was given. Returns None if there is no exact date.
+    """
+    if not isinstance(value, str):
+        return None
+    match = re.match(r'^\d{4}-(\d{2})-\d{2}$', value)
+    return int(match.group(1)) if match else None
+
+def getACMYearRangeParams(infos):
+    """
+    Build the AfterYear/BeforeYear (and, when an exact DateStart/DateEnd is
+    available, AfterMonth/BeforeMonth) query params for ACM's advanced search.
+    """
+    params = ""
+    afterMonth = monthFromDate(infos.get("DateStart"))
+    if afterMonth is not None:
+        params += f'&AfterMonth={afterMonth}'
+    params += f'&AfterYear={infos["YearStart"]}'
+
+    beforeMonth = monthFromDate(infos.get("DateEnd"))
+    if beforeMonth is not None:
+        params += f'&BeforeMonth={beforeMonth}'
+    params += f'&BeforeYear={infos["YearEnd"]}'
+
+    return params
+
 def getURLACM(infos):
     """
     Get the URL for the ACM search
@@ -181,7 +211,7 @@ def getURLACM(infos):
         titleSearch = key.replace(":","%3A").replace("[","%28").replace("]","%29")
         
         url = f'https://dl.acm.org/action/doSearch?fillQuickSearch=false&target=advanced&expand=dl&pageSize=50'
-        url += f'&AfterYear={infos["YearStart"]}&BeforeYear={infos["YearEnd"]}'
+        url += getACMYearRangeParams(infos)
         url += f'&AllField={titleSearch}&startPage='
         return url
 
@@ -195,8 +225,8 @@ def getURLACM(infos):
 
     # The url must end with the page number so we can attach the page number later
     url = f'https://dl.acm.org/action/{titleSearch}&pageSize=50'
-    url = url + f'&AfterYear={infos["YearStart"]}&BeforeYear={infos["YearEnd"]}&startPage='
-    return 
+    url = url + getACMYearRangeParams(infos) + '&startPage='
+    return
 
 
 def loadACMBib (toOpen, driver):
@@ -348,6 +378,26 @@ def saveACMBib(driver, infos, outputFolderBib):
             
     return True, url, searchResultCount
 
+def isExactDate(value):
+    return isinstance(value, str) and re.match(r'^\d{4}-\d{2}-\d{2}$', value) is not None
+
+def getIEEERangeParam(infos):
+    """
+    Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year
+    range ('_Year'); if an exact DateStart/DateEnd is available, uses a
+    day-precise range instead ('_Search Latest Date'). NOTE: per IEEE's own
+    naming, 'Search Latest Date' appears to filter by when a record was
+    added/indexed in Xplore, not the paper's own publication date -- verify
+    this matches what you actually want before relying on it for the review.
+    """
+    dateStart = infos.get("DateStart")
+    dateEnd = infos.get("DateEnd")
+    if isExactDate(dateStart) and isExactDate(dateEnd):
+        start = dateStart.replace("-", "")
+        end = dateEnd.replace("-", "")
+        return f'{start}_{end}_Search%20Latest%20Date'
+    return f'{infos["YearStart"]}_{infos["YearEnd"]}_Year'
+
 def getURLIEEE(infos):
     """
     Get the URL for the IEEE search
@@ -400,7 +450,7 @@ def getURLIEEE(infos):
     # The url must end with the page number so we can attach the page number later
     url = f"https://ieeexplore.ieee.org/search/searchresult.jsp?action=search&matchBoolean=true"
     url = url + f"&queryText={search}&highlight=true&returnFacets=ALL"
-    url = url + f'&returnType=SEARCH&matchPubs=true&ranges={infos["YearStart"]}_{infos["YearEnd"]}_Year'
+    url = url + f'&returnType=SEARCH&matchPubs=true&ranges={getIEEERangeParam(infos)}'
     url = url + f"&rowsPerPage=50&pageNumber="
     return url
 

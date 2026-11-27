@@ -34,26 +34,35 @@ def _filter_supported(requested, valid, field_name, path):
     return supported
 
 
-def _coerce_year(value, field_name, default, path):
-    # IEEE/ACM/ScienceDirect's search URLs only accept a bare year
-    # (e.g. "ranges=2021_2026_Year"), never a full date.
+def _parse_date_bound(value, field_name, default_year, path):
+    """Returns (year, exact_date). `year` feeds the live query (IEEE/ACM/
+    ScienceDirect search URLs only accept a bare year); `exact_date` -- the
+    original full date, if one was given -- is kept so a day-precise filter
+    can be applied later against each entry's own date metadata, once bib
+    files have been downloaded and merged.
+    """
     try:
-        return int(value)
+        return int(value), None
     except (TypeError, ValueError):
         pass
 
     try:
-        year = datetime.date.fromisoformat(str(value)).year
-        _warn(
-            f"'{field_name}' is a full date ({value!r}) in {path}, but none of IEEE/ACM/ScienceDirect's "
-            f"search URLs support day-level filtering -- using year {year}"
+        parsed = datetime.date.fromisoformat(str(value))
+        print(
+            f"Note: '{field_name}' is a full date ({value!r}) in {path} -- IEEE/ACM/ScienceDirect's search "
+            f"URLs only filter by year, so {parsed.year} is used for the live query; the exact date is kept "
+            "in the job CSV for day-precise filtering after the bib files are merged.",
+            file=sys.stderr,
         )
-        return year
+        return parsed.year, str(value)
     except ValueError:
         pass
 
-    _warn(f"'{field_name}' must be a whole year (e.g. 2026), got {value!r} in {path} -- falling back to {default}")
-    return default
+    _warn(
+        f"'{field_name}' must be a whole year (e.g. 2026) or an ISO date (YYYY-MM-DD), got {value!r} "
+        f"in {path} -- falling back to {default_year}"
+    )
+    return default_year, None
 
 
 def load_search_spec(path):
@@ -81,8 +90,12 @@ def load_search_spec(path):
         raise ValueError("keyword_groups must be a non-empty list of non-empty keyword lists")
 
     default_year_end = datetime.date.today().year
-    spec["year_start"] = _coerce_year(spec.get("year_start", DEFAULT_YEAR_START), "year_start", DEFAULT_YEAR_START, path)
-    spec["year_end"] = _coerce_year(spec.get("year_end", default_year_end), "year_end", default_year_end, path)
+    spec["year_start"], spec["date_start"] = _parse_date_bound(
+        spec.get("year_start", DEFAULT_YEAR_START), "year_start", DEFAULT_YEAR_START, path
+    )
+    spec["year_end"], spec["date_end"] = _parse_date_bound(
+        spec.get("year_end", default_year_end), "year_end", default_year_end, path
+    )
 
     return spec
 
@@ -98,6 +111,8 @@ def build_job_rows(spec):
     # yet, so they're carried through as documentation only, not enforced.
     languages = "; ".join(spec.get("languages", []))
     publication_types = "; ".join(spec.get("publication_types", []))
+    date_start = spec.get("date_start") or ""
+    date_end = spec.get("date_end") or ""
 
     rows = []
     for library in spec["libraries"]:
@@ -108,6 +123,8 @@ def build_job_rows(spec):
                     row[f"Key{i}"] = keyword
                 row["YearStart"] = spec["year_start"]
                 row["YearEnd"] = spec["year_end"]
+                row["DateStart"] = date_start
+                row["DateEnd"] = date_end
                 row["SearchWhere"] = search_where
                 row["Languages"] = languages
                 row["PublicationTypes"] = publication_types
@@ -118,7 +135,7 @@ def build_job_rows(spec):
     key_columns = [f"Key{i}" for i in range(1, num_keys + 1)]
     columns = (
         ["Library"] + key_columns
-        + ["YearStart", "YearEnd", "SearchWhere", "Languages", "PublicationTypes", "Done", "Url"]
+        + ["YearStart", "YearEnd", "DateStart", "DateEnd", "SearchWhere", "Languages", "PublicationTypes", "Done", "Url"]
     )
     return pd.DataFrame(rows, columns=columns)
 
