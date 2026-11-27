@@ -9,16 +9,15 @@ import time
 
 import pandas as pd
 
-# Libraries/search-fields pylitreview.py actually has crawling logic for.
-# Keep in sync with pylitreview.Library / pylitreview.SearchWhere.
+# Libraries pylitreview.py actually has crawling logic for.
+# Keep in sync with pylitreview.Library.
 VALID_LIBRARIES = {"IEEE", "ACM", "ScienceDirect", "Scopus"}
-VALID_SEARCH_WHERE = {"Title", "Abstract", "TitleAbstract", "Text", "All"}
 
-# (library, search_where) combos that are valid individually but have no
-# crawling logic for that pair and would raise at crawl time (e.g. ACM's
-# quick/Text search raises NotImplementedError) -- skipped per-row with a
-# warning instead of generating a job guaranteed to crash the whole batch.
-UNSUPPORTED_LIBRARY_SEARCH_WHERE = {("ACM", "Text")}
+# Simple field names a user can pick for `search_where`; each selected field is
+# OR-ed per keyword (a keyword may match in any one of them), keywords
+# themselves stay AND-ed together. An empty list means no field restriction at
+# all -- search everywhere. Keep in sync with libraries.base.VALID_SEARCH_FIELDS.
+VALID_SEARCH_FIELDS = {"Title", "Abstract", "Keywords"}
 
 WILDCARD_CHARS = set("*?")
 
@@ -40,6 +39,24 @@ def _filter_supported(requested, valid, field_name, path):
     if not supported:
         raise ValueError(f"No supported {field_name} value left after filtering {requested} in {path}")
     return supported
+
+
+def _filter_search_fields(requested, path):
+    """
+    Like _filter_supported, but for `search_where`: an empty result is valid
+    (it means "search everywhere"), so unsupported values are dropped with a
+    warning instead of raising.
+    """
+    valid = []
+    for item in requested:
+        if item in VALID_SEARCH_FIELDS:
+            valid.append(item)
+        else:
+            _warn(
+                f"search_where value {item!r} not implemented in pylitreview.py yet "
+                f"(only {sorted(VALID_SEARCH_FIELDS)} are supported) in {path} -- skipping it"
+            )
+    return valid
 
 
 def _parse_date_bound(value, field_name, default_year, path):
@@ -112,6 +129,20 @@ def _warn_library_limitations(spec, path):
             f"so the exact date given is truncated to its year for the live Scopus query in {path}"
         )
 
+    if "IEEE" in spec.get("libraries", []) and "Keywords" in spec["search_where"]:
+        _warn(
+            "IEEE has no confirmed query field-tag for a Keywords field in Command Search, so 'Keywords' is "
+            "dropped from the OR-group for IEEE rows; if no other requested search_where field is supported "
+            f"either, IEEE falls back to an unrestricted 'All Metadata' search for those rows in {path}"
+        )
+
+    if "ScienceDirect" in spec.get("libraries", []) and spec["search_where"] and set(spec["search_where"]) != {"Title"}:
+        _warn(
+            "ScienceDirect only exposes three search-field presets (title-only, 'tak' for title+abstract+"
+            "keywords combined, or everywhere) -- any search_where other than exactly ['Title'] or [] is "
+            f"approximated via 'tak', which also includes Title even if it wasn't requested, in {path}"
+        )
+
 
 def load_search_spec(path):
     with open(path, encoding="utf-8") as f:
@@ -132,7 +163,7 @@ def load_search_spec(path):
     search_where = spec["search_where"]
     if isinstance(search_where, str):
         search_where = [search_where]
-    spec["search_where"] = _filter_supported(search_where, VALID_SEARCH_WHERE, "search_where", path)
+    spec["search_where"] = sorted(set(_filter_search_fields(search_where, path)))
 
     if not spec["keyword_groups"] or any(not group for group in spec["keyword_groups"]):
         raise ValueError("keyword_groups must be a non-empty list of non-empty keyword lists")
@@ -163,34 +194,24 @@ def build_job_rows(spec):
     publication_types = "; ".join(spec.get("publication_types", []))
     date_start = spec.get("date_start") or ""
     date_end = spec.get("date_end") or ""
+    search_where = ";".join(spec["search_where"])
 
     rows = []
     for library in spec["libraries"]:
-        for search_where in spec["search_where"]:
-            if (library, search_where) in UNSUPPORTED_LIBRARY_SEARCH_WHERE:
-                _warn(
-                    f"{library} has no crawling logic for search_where {search_where!r} (would raise at "
-                    "crawl time) -- skipping this combo"
-                )
-                continue
-
-            for combo in combos:
-                row = {"Library": library}
-                for i, keyword in enumerate(combo, start=1):
-                    row[f"Key{i}"] = keyword
-                row["YearStart"] = spec["year_start"]
-                row["YearEnd"] = spec["year_end"]
-                row["DateStart"] = date_start
-                row["DateEnd"] = date_end
-                row["SearchWhere"] = search_where
-                row["Languages"] = languages
-                row["PublicationTypes"] = publication_types
-                row["Done"] = ""
-                row["Url"] = ""
-                rows.append(row)
-
-    if not rows:
-        raise ValueError("No (library, search_where) combo left to crawl after skipping unsupported ones")
+        for combo in combos:
+            row = {"Library": library}
+            for i, keyword in enumerate(combo, start=1):
+                row[f"Key{i}"] = keyword
+            row["YearStart"] = spec["year_start"]
+            row["YearEnd"] = spec["year_end"]
+            row["DateStart"] = date_start
+            row["DateEnd"] = date_end
+            row["SearchWhere"] = search_where
+            row["Languages"] = languages
+            row["PublicationTypes"] = publication_types
+            row["Done"] = ""
+            row["Url"] = ""
+            rows.append(row)
 
     key_columns = [f"Key{i}" for i in range(1, num_keys + 1)]
     columns = (

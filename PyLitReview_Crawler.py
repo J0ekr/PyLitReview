@@ -6,20 +6,14 @@ import pandas as pd
 import tqdm
 
 import pylitreview
-from pylitreview import Library, SearchWhere
+from libraries import parse_search_where, serialize_search_where
+from pylitreview import Library
 
 MAP_LIBRARY = {
     "ACM": Library.ACM,
     "IEEE": Library.IEEE,
     "ScienceDirect": Library.ScienceDirect,
     "Scopus": Library.Scopus,
-}
-MAP_SEARCH_WHERE = {
-    "Title": SearchWhere.Title,
-    "Abstract": SearchWhere.Abstract,
-    "TitleAbstract": SearchWhere.TitleAbstract,
-    "Text": SearchWhere.Text,
-    "All": SearchWhere.All,
 }
 
 
@@ -28,8 +22,9 @@ def fill_job_urls(file_job):
     df_job = pd.read_csv(file_job)
     df_job.Done = df_job.Done.fillna("")
     df_job.Url = df_job.Url.fillna("")
+    df_job.SearchWhere = df_job.SearchWhere.fillna("")
     df_job.Library = df_job.Library.map(MAP_LIBRARY)
-    df_job.SearchWhere = df_job.SearchWhere.map(MAP_SEARCH_WHERE)
+    df_job.SearchWhere = df_job.SearchWhere.apply(parse_search_where)
 
     for i, row in df_job.iterrows():
         infos = row.to_dict()
@@ -37,7 +32,7 @@ def fill_job_urls(file_job):
         df_job.loc[i, "Url"] = pylitreview.build_url(infos)
 
     df_job.Library = df_job.Library.apply(lambda x: str(x).split(".")[-1])
-    df_job.SearchWhere = df_job.SearchWhere.apply(lambda x: str(x).split(".")[-1])
+    df_job.SearchWhere = df_job.SearchWhere.apply(serialize_search_where)
     df_job.to_csv(file_job, index=False)
 
 
@@ -45,6 +40,7 @@ def run_job(file_job, output_folder_bib):
     df_job = pd.read_csv(file_job)
     df_job.Done = df_job.Done.fillna("")
     df_job.Url = df_job.Url.fillna("")
+    df_job.SearchWhere = df_job.SearchWhere.fillna("")
 
     key_columns = sorted(
         (c for c in df_job.columns if c.startswith("Key")), key=lambda c: int(c[len("Key"):])
@@ -53,7 +49,7 @@ def run_job(file_job, output_folder_bib):
     ascending = [False] + [True] * (len(sort_columns) - 1)
     df_job = df_job.sort_values(sort_columns, ascending=ascending)
     df_job.Library = df_job.Library.map(MAP_LIBRARY)
-    df_job.SearchWhere = df_job.SearchWhere.map(MAP_SEARCH_WHERE)
+    df_job.SearchWhere = df_job.SearchWhere.apply(parse_search_where)
 
     for i, row in tqdm.tqdm(df_job.iterrows(), total=len(df_job), desc="Searches in job"):
         if row.Done != "":
@@ -70,7 +66,7 @@ def run_job(file_job, output_folder_bib):
 
             df_job_out = df_job.copy()
             df_job_out.Library = df_job_out.Library.apply(lambda x: str(x).split(".")[-1])
-            df_job_out.SearchWhere = df_job_out.SearchWhere.apply(lambda x: str(x).split(".")[-1])
+            df_job_out.SearchWhere = df_job_out.SearchWhere.apply(serialize_search_where)
             df_job_out.to_csv(file_job, index=False)
 
 

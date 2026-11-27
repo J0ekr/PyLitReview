@@ -7,7 +7,7 @@ import numpy as np
 import tqdm
 from selenium.webdriver.common.by import By
 
-from .base import LibraryCrawler, SearchWhere
+from .base import LibraryCrawler
 from .utils import getElement, getFileNameOutput, monthFromDate, print_debug, save_screenshot
 
 
@@ -20,8 +20,9 @@ class ACMCrawler(LibraryCrawler):
       ContentGroupTitle (Publication Title), ContribAuthor (Author),
       Abstract, Fulltext (Full text), Affiliation, Keyword (Author
       Keyword), ConferenceLocation, ConferenceSponsor, Contrib (Name),
-      PubIdSortField (ISBN/ISSN), DOI -- only a few of these have crawling
-      logic here (Title, Abstract, All).
+      PubIdSortField (ISBN/ISSN), DOI -- only Title, Abstract, and Keyword
+      have crawling logic here (see FIELD_CODES), selectable via
+      `search_where`; an empty `search_where` searches AllField instead.
     - Boolean operators AND, OR, NOT; AND is assumed by default both
       between words within one term and between terms.
     - Double quotes (straight or curly) give an exact-phrase match; single
@@ -38,6 +39,9 @@ class ACMCrawler(LibraryCrawler):
       to other publishers) is never used -- every URL below hardcodes
       `expand=dl`.
     """
+
+    # Canonical SearchWhere field name -> ACM's own field1/advanced-search field code.
+    FIELD_CODES = {"Title": "Title", "Abstract": "Abstract", "Keywords": "Keyword"}
 
     def configure_chrome_options(self, options):
         # 'headless' temporarily disabled so the crawl can be watched live.
@@ -82,59 +86,42 @@ class ACMCrawler(LibraryCrawler):
         keywords = infos["Keyword"]
         concatentation="AND"
         search = ""
-        titleSearch = "doSearch?AllField="
         for i, keyword in enumerate(keywords):
             search += keyword if self._is_wildcard(keyword) else f"%22{keyword}%22"
             if (i < len(keywords)-1):
                 search += f"+{concatentation}+"
 
-        if infos["SearchWhere"] == SearchWhere.Title:
-            print_debug("Searching ACM for title only", 0)
-            titleSearch = f"doSearch?fillQuickSearch=false&expand=dl&field1=Title&text1={search}"
+        fields = [f for f in ("Title", "Abstract", "Keywords") if f in infos["SearchWhere"]]
 
-        elif infos["SearchWhere"] == SearchWhere.Abstract:
-            print_debug("Searching ACM for abstract only", 0)
-            titleSearch = f"doSearch?fillQuickSearch=false&expand=dl&field1=Abstract&text1={search}"
-
-        elif infos["SearchWhere"] ==  SearchWhere.TitleAbstract:
-            titAbsDict = {SearchWhere.Title: "Title", SearchWhere.Abstract: "Abstract"}
-            if (infos["SearchWhere"] == SearchWhere.TitleAbstract):
-                lstWhere = [SearchWhere.Title, SearchWhere.Abstract]
-                key = ''
-                for i, keyword in enumerate(infos["Keyword"]):
-
-                    key = key + '['
-                    for j, w in enumerate(lstWhere):
-                        term = keyword.replace(" ", "+")
-                        term = term if self._is_wildcard(keyword) else f'"{term}"'
-                        key = f'{key}{titAbsDict[w]}:{term}'
-                        if (len(lstWhere) - j > 1):
-                            key = key + '+OR+'
-                    key = key + ']'
-                    if (len(infos["Keyword"]) - i > 1):
-                        key = key + '+AND+'
-                key = key + ''
-
-            titleSearch = key.replace(":","%3A").replace("[","%28").replace("]","%29")
-
-            url = f'https://dl.acm.org/action/doSearch?fillQuickSearch=false&target=advanced&expand=dl&pageSize=50'
-            url += self._get_year_range_params(infos)
-            url += f'&AllField={titleSearch}&startPage='
+        if not fields:
+            # No field restriction -- search every field ACM's AllField covers.
+            titleSearch = f"doSearch?fillQuickSearch=false&target=advanced&expand=dl&AllField={search}"
+            url = f'https://dl.acm.org/action/{titleSearch}&pageSize=50'
+            url = url + self._get_year_range_params(infos) + '&startPage='
             return url
 
-        elif infos["SearchWhere"] == SearchWhere.All:
-            print_debug("Searching ACM across all fields", 0)
-            titleSearch = f"doSearch?fillQuickSearch=false&target=advanced&expand=dl&AllField={search}"
+        # Each keyword may match in any one of `fields` (OR), but every
+        # keyword must still be present somewhere (AND across keywords) --
+        # e.g. for two keywords and fields=[Title, Abstract]:
+        # [Title:"kw1" OR Abstract:"kw1"]+AND+[Title:"kw2" OR Abstract:"kw2"]
+        key = ''
+        for i, keyword in enumerate(infos["Keyword"]):
+            key = key + '['
+            for j, field in enumerate(fields):
+                term = keyword.replace(" ", "+")
+                term = term if self._is_wildcard(keyword) else f'"{term}"'
+                key = f'{key}{self.FIELD_CODES[field]}:{term}'
+                if (len(fields) - j > 1):
+                    key = key + '+OR+'
+            key = key + ']'
+            if (len(infos["Keyword"]) - i > 1):
+                key = key + '+AND+'
 
-        elif infos["SearchWhere"] == SearchWhere.Text:
-            print_debug("Quicksearching ACM")
-            raise NotImplementedError("Can't use 'set' on an ADC!")
-        else:
-            print_debug("Error: Not a supproted search type", 0)
+        titleSearch = key.replace(":","%3A").replace("[","%28").replace("]","%29")
 
-        # The url must end with the page number so we can attach the page number later
-        url = f'https://dl.acm.org/action/{titleSearch}&pageSize=50'
-        url = url + self._get_year_range_params(infos) + '&startPage='
+        url = f'https://dl.acm.org/action/doSearch?fillQuickSearch=false&target=advanced&expand=dl&pageSize=50'
+        url += self._get_year_range_params(infos)
+        url += f'&AllField={titleSearch}&startPage='
         return url
 
     def _load_bib(self, toOpen, driver):

@@ -60,6 +60,11 @@ def getElement(driver, by, value, number=None, timeOut=3, maxTry=5):
     return False, None
 
 
+def search_where_label(search_where):
+    """Render a SearchWhere frozenset (see libraries.base) as a filename-safe label; empty means 'search everywhere'."""
+    return "+".join(sorted(search_where)) if search_where else "all"
+
+
 def getFileNameOutput(infos, outputFolderBib, pagenr):
     """
     Get the output file name for the bib file
@@ -74,7 +79,7 @@ def getFileNameOutput(infos, outputFolderBib, pagenr):
     """
     library = str(infos["Library"]).split(".")[-1].lower()
     name = ("--".join(infos["Keyword"])).replace(" ","-")
-    searchWhere = str(infos["SearchWhere"]).split(".")[-1]
+    searchWhere = search_where_label(infos["SearchWhere"])
     return f'{outputFolderBib}{library}_{name}_{searchWhere}_page{pagenr}_{infos["YearStart"]}-{infos["YearEnd"]}.bib'
 
 
@@ -125,7 +130,7 @@ def save_screenshot(driver, infos, path = "./screenshots/"):
     """
     library = str(infos["Library"]).split(".")[-1]
     name = "".join(infos["Keyword"])
-    searchWhere = str(infos["SearchWhere"]).split(".")[-1]
+    searchWhere = search_where_label(infos["SearchWhere"])
 
     os.makedirs(path, exist_ok=True)
     driver.save_screenshot(f"{path}{library}_{name}_{searchWhere}_{int(time.time())}.png")

@@ -8,7 +8,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
 from . import utils
-from .base import LibraryCrawler, SearchWhere
+from .base import LibraryCrawler
 from .utils import print_debug, save_screenshot
 
 
@@ -18,13 +18,14 @@ class ScienceDirectCrawler(LibraryCrawler):
 
     - `qs` ("Find articles with these terms") searches all parts of the
       document, excluding references -- this is the genuine "search
-      everything" field, used for SearchWhere.Text/All.
+      everything" field, used when `search_where` is empty.
     - `tak` ("Title, abstract, or author-specified keywords") is the
-      closest thing to an Abstract-only search; ScienceDirect has no
-      separate abstract field, so SearchWhere.Abstract/TitleAbstract (and
-      anything else unmatched) fall back to `tak` rather than searching
-      title+abstract+keywords specifically.
-    - `title` is title-only.
+      closest thing to an Abstract- or Keywords-only search; ScienceDirect
+      has no separate abstract or keywords field, so any non-empty
+      `search_where` other than exactly {"Title"} falls back to `tak`
+      rather than searching title/abstract/keywords independently -- it
+      always includes Title too, even if Title wasn't requested.
+    - `title` is title-only, used when `search_where` is exactly {"Title"}.
     - Boolean operators AND, OR, NOT (also `-` for NOT) must be uppercase;
       default precedence without parentheses is NOT > AND > OR.
     - Quotes group adjacent terms into a phrase, but punctuation inside a
@@ -56,13 +57,13 @@ class ScienceDirectCrawler(LibraryCrawler):
         concatentation="AND"
         search = ""
 
-        titleSearch = "tak="
-        if infos["SearchWhere"] == SearchWhere.Title:
-            titleSearch = "title="
-        elif infos["SearchWhere"] == SearchWhere.TitleAbstract:
-            titleSearch = "tak="
-        elif infos["SearchWhere"] in (SearchWhere.Text, SearchWhere.All):
+        fields = infos["SearchWhere"]
+        if not fields:
             titleSearch = "qs="
+        elif set(fields) == {"Title"}:
+            titleSearch = "title="
+        else:
+            titleSearch = "tak="
 
         for i, keyword in enumerate(infos["Keyword"]):
             search += f"%22{keyword}%22"

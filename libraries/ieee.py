@@ -8,7 +8,7 @@ import numpy as np
 import tqdm
 from selenium.webdriver.common.by import By
 
-from .base import LibraryCrawler, SearchWhere
+from .base import LibraryCrawler
 from .utils import getElement, getFileNameOutput, isExactDate, print_debug, save_screenshot
 
 
@@ -17,13 +17,17 @@ class IEEECrawler(LibraryCrawler):
     `queryText` is built as an IEEE Xplore Command Search query, not just raw field:"value" pairs -- see https://ieeexplore.ieee.org help > Searching > Search Examples for the authoritative reference. Relevant rules:
 
     - Operators AND, OR, NOT, NEAR/n, ONEAR/n must be all caps; without parentheses the default precedence is NEAR/ONEAR > NOT > AND > OR.
-    - A field tag (e.g. "Document Title":"value") restricts a term to that field. An unqualified quoted term (no field tag) searches "All Metadata" by default -- but IEEE's own docs say it searches full text *and* metadata instead if the querying account is signed in and has set that preference, so SearchWhere.Text/All's unqualified queryText is metadata-only unless the account used to run the crawl has that preference enabled. "Metadata" itself means abstract, title, and indexing terms -- not the paper's body text.
+    - A field tag (e.g. "Document Title":"value") restricts a term to that field. An unqualified quoted term (no field tag, used when `search_where` is empty) searches "All Metadata" by default -- but IEEE's own docs say it searches full text *and* metadata instead if the querying account is signed in and has set that preference, so an empty `search_where`'s unqualified queryText is metadata-only unless the account used to run the crawl has that preference enabled. "Metadata" itself means abstract, title, and indexing terms -- not the paper's body text. There's no confirmed field tag for a Keywords-only restriction, so `search_where` containing "Keywords" has no effect here (see FIELD_CODES below).
     - Wildcards only work inside quotes or alongside NEAR/ONEAR.
     - A multi-word phrase, or any term containing a non-alphanumeric character (e.g. a hyphen), must be quoted.
     - Up to 25 search terms per clause; each word in a quoted phrase counts separately toward that limit.
 
     IEEE's structured advanced search UI exposes a separate, explicit "in" field dropdown (All Metadata / Full Text & Metadata / Full Text Only / Document Title / Authors / Abstract / Author Keywords / ... 26 fields total) that this crawler does not use -- it only ever builds Command Search field-tag queries, which support a narrower overlapping set of field names (see titAbsDict below).
     """
+
+    # Canonical SearchWhere field name -> IEEE Command Search field tag.
+    # No confirmed tag exists for "Keywords" -- it's dropped from the OR-group.
+    FIELD_CODES = {"Title": "Document%20Title", "Abstract": "Abstract"}
 
     def configure_chrome_options(self, options):
         options.add_argument('headless')
@@ -57,37 +61,30 @@ class IEEECrawler(LibraryCrawler):
         """
         concatentation="AND"
         URL = ""
-        search = ""
-
-        titAbsDict = {SearchWhere.Title: "Document%20Title", SearchWhere.Abstract: "Abstract"}
         key = ""
-        if (infos["SearchWhere"] == SearchWhere.TitleAbstract):
-            lstWhere = [SearchWhere.Title, SearchWhere.Abstract]
+
+        fields = [f for f in ("Title", "Abstract") if f in infos["SearchWhere"]]
+
+        if fields:
+            # Each keyword may match in any one of `fields` (OR), but every
+            # keyword must still be present somewhere (AND across keywords).
             key = '('
             for i, keyword in enumerate(infos["Keyword"]):
-
                 key = key + '('
-                for j, w in enumerate(lstWhere):
-                    key = f'{key}"{titAbsDict[w]}":"{keyword}"'
-                    if (len(lstWhere) - j > 1):
+                for j, field in enumerate(fields):
+                    key = f'{key}"{self.FIELD_CODES[field]}":"{keyword}"'
+                    if (len(fields) - j > 1):
                         key = key + ' OR '
                 key = key + ')'
                 if (len(infos["Keyword"]) - i > 1):
                     key = key + ' AND '
             key = key + ')'
-        elif infos["SearchWhere"] in (SearchWhere.Text, SearchWhere.All):
+        else:
+            # No (supported) field restriction -- unqualified "All Metadata" search.
             for i, keyword in enumerate(infos["Keyword"]):
                 key += f"%22{keyword}%22"
                 if (i < len(infos["Keyword"])-1):
                     key += f"+{concatentation}+"
-        else:
-            key += "("
-            for i, keyword in enumerate(infos["Keyword"]):
-                key += f'"{titAbsDict[infos["SearchWhere"]]}":"{keyword}"'
-                if (i < len(infos["Keyword"])-1):
-                    key += "+AND+"
-                else:
-                    key += ")"
         search = key.replace("\"","%22").replace(" ","%20")
 
         # The url must end with the page number so we can attach the page number later

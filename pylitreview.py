@@ -2,7 +2,7 @@ import os
 
 from selenium import webdriver
 
-from libraries import CRAWLERS, Library, SearchWhere
+from libraries import CRAWLERS, Library
 from libraries.utils import print_debug
 
 globalLastLibrary = None

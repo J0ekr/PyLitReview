@@ -7,7 +7,7 @@ import urllib.parse
 from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
 
-from .base import LibraryCrawler, SearchWhere
+from .base import LibraryCrawler
 from .utils import getElement, getFileNameOutput, print_debug, sanitize_bibtex_keys
 
 ADVANCED_SEARCH_URL = "https://www.scopus.com/pages/search/publications?type=advanced"
@@ -42,11 +42,11 @@ class ScopusCrawler(LibraryCrawler):
 
     Query syntax (from Scopus's own field-code picker and search guide):
     - Field codes: ALL(...) (no field code is the same as ALL), TITLE(...),
-      ABS(...), TITLE-ABS(...) (title+abstract -- our TitleAbstract),
-      TITLE-ABS-KEY(...) (adds Keywords, not used here), AUTHOR-NAME(...),
-      INDEXTERMS(...), KEY(...) (Keywords), AUTHKEY(...) (Author Keywords),
-      SRCTITLE(...), VOLUME(...), ISSUE(...), PAGES(...), DOI(...),
-      LANGUAGE(...), DOCTYPE(...), PUBYEAR.
+      ABS(...), KEY(...) (Keywords) -- see FIELD_CODES -- plus others not
+      used here: TITLE-ABS(...), TITLE-ABS-KEY(...), AUTHOR-NAME(...),
+      INDEXTERMS(...), AUTHKEY(...) (Author Keywords), SRCTITLE(...),
+      VOLUME(...), ISSUE(...), PAGES(...), DOI(...), LANGUAGE(...),
+      DOCTYPE(...), PUBYEAR.
     - Boolean operators: OR, AND, AND NOT (a bare NOT is not valid, unlike
       ACM/ScienceDirect). Proximity: W/n (unordered), PRE/n (ordered).
       Precedence without parentheses: OR > W/n,PRE/n > AND > AND NOT.
@@ -61,6 +61,9 @@ class ScopusCrawler(LibraryCrawler):
       precision exists (no day/month syntax).
     """
 
+    # Canonical SearchWhere field name -> Scopus field code.
+    FIELD_CODES = {"Title": "TITLE", "Abstract": "ABS", "Keywords": "KEY"}
+
     def configure_chrome_options(self, options):
         # Deliberately NOT headless -- Scopus's export flow needs a real,
         # interactive sign-in (see the class docstring), which a person must
@@ -74,17 +77,18 @@ class ScopusCrawler(LibraryCrawler):
         return "*" in keyword or "?" in keyword
 
     def _build_query(self, infos):
-        field_dict = {
-            SearchWhere.Title: "TITLE",
-            SearchWhere.Abstract: "ABS",
-            SearchWhere.TitleAbstract: "TITLE-ABS",
-        }
-        field = field_dict.get(infos["SearchWhere"], "ALL")
+        fields = [f for f in ("Title", "Abstract", "Keywords") if f in infos["SearchWhere"]]
 
-        terms = " AND ".join(
-            keyword if self._is_wildcard(keyword) else f'"{keyword}"' for keyword in infos["Keyword"]
-        )
-        return f'{field}({terms}) AND PUBYEAR AFT {infos["YearStart"]} AND PUBYEAR BEF {infos["YearEnd"]}'
+        def group(keyword):
+            term = keyword if self._is_wildcard(keyword) else f'"{keyword}"'
+            if not fields:
+                return f'ALL({term})'
+            # Each keyword may match in any one of `fields` (OR), but every
+            # keyword must still be present somewhere (AND across keywords).
+            return "(" + " OR ".join(f'{self.FIELD_CODES[f]}({term})' for f in fields) + ")"
+
+        terms = " AND ".join(group(keyword) for keyword in infos["Keyword"])
+        return f'{terms} AND PUBYEAR AFT {infos["YearStart"]} AND PUBYEAR BEF {infos["YearEnd"]}'
 
     def build_search_url(self, infos):
         # NOT a navigable URL -- Scopus assigns an opaque searchId server-side

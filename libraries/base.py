@@ -1,13 +1,32 @@
 from abc import ABC, abstractmethod
 from enum import Enum
 
+from .utils import print_debug
 
-class SearchWhere(Enum):
-    Title = 1
-    Abstract = 2
-    TitleAbstract = 3  # Keywords have to be in Title OR Abstract
-    Text = 4
-    All = 5  # Search across every field the library's own "all fields" mode covers
+# Simple field names a user can pick for `search_where`. Each selected field
+# is OR-ed per keyword (a keyword may match in any one of them); keywords
+# themselves are still AND-ed together. An empty selection means no field
+# restriction at all -- search everywhere, using each library's own
+# "all fields" mode. Keep in sync with PyLitReview_GenerateJobs.VALID_SEARCH_FIELDS.
+VALID_SEARCH_FIELDS = frozenset({"Title", "Abstract", "Keywords"})
+
+
+def parse_search_where(value):
+    """
+    Parse a job CSV's SearchWhere cell (a ';'-joined string of field names,
+    or '' for "search everywhere") into a frozenset of field names.
+    """
+    fields = {f for f in str(value).split(";") if f}
+    unknown = fields - VALID_SEARCH_FIELDS
+    if unknown:
+        print_debug(f"Warning: unknown SearchWhere field(s) {sorted(unknown)} in job CSV -- ignoring them", 0)
+        fields -= unknown
+    return frozenset(fields)
+
+
+def serialize_search_where(fields):
+    """Inverse of parse_search_where, for writing a job CSV's SearchWhere column back out."""
+    return ";".join(sorted(fields))
 
 
 class Library(Enum):
@@ -25,7 +44,10 @@ class LibraryCrawler(ABC):
     @abstractmethod
     def build_search_url(self, infos):
         """
-        Build the search-results URL for this library from `infos` (Keyword, SearchWhere, YearStart, YearEnd, DateStart, DateEnd, ...).
+        Build the search-results URL for this library from `infos` (Keyword,
+        SearchWhere -- a frozenset of field names from VALID_SEARCH_FIELDS,
+        empty meaning no field restriction -- YearStart, YearEnd, DateStart,
+        DateEnd, ...).
         """
 
     @abstractmethod
