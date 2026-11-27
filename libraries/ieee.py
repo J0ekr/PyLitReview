@@ -13,6 +13,34 @@ from .utils import getElement, getFileNameOutput, isExactDate, print_debug, save
 
 
 class IEEECrawler(LibraryCrawler):
+    """
+    `queryText` is built as an IEEE Xplore Command Search query, not just raw
+    field:"value" pairs -- see https://ieeexplore.ieee.org help > Searching >
+    Search Examples for the authoritative reference. Relevant rules:
+
+    - Operators AND, OR, NOT, NEAR/n, ONEAR/n must be all caps; without
+      parentheses the default precedence is NEAR/ONEAR > NOT > AND > OR.
+    - A field tag (e.g. "Document Title":"value") restricts a term to that
+      field. An unqualified quoted term (no field tag) searches "All
+      Metadata" by default -- but IEEE's own docs say it searches full text
+      *and* metadata instead if the querying account is signed in and has
+      set that preference, so SearchWhere.Text/All's unqualified queryText
+      is metadata-only unless the account used to run the crawl has that
+      preference enabled. "Metadata" itself means abstract, title, and
+      indexing terms -- not the paper's body text.
+    - Wildcards only work inside quotes or alongside NEAR/ONEAR.
+    - A multi-word phrase, or any term containing a non-alphanumeric
+      character (e.g. a hyphen), must be quoted.
+    - Up to 25 search terms per clause; each word in a quoted phrase counts
+      separately toward that limit.
+
+    IEEE's structured advanced search UI exposes a separate, explicit "in"
+    field dropdown (All Metadata / Full Text & Metadata / Full Text Only /
+    Document Title / Authors / Abstract / Author Keywords / ... 26 fields
+    total) that this crawler does not use -- it only ever builds Command
+    Search field-tag queries, which support a narrower overlapping set of
+    field names (see titAbsDict below).
+    """
 
     def configure_chrome_options(self, options):
         options.add_argument('headless')
@@ -20,7 +48,7 @@ class IEEECrawler(LibraryCrawler):
 
     def _get_range_param(self, infos):
         """
-        Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year range ('_Year'); if an exact DateStart/DateEnd is available, uses a day-precise range instead ('_Search Latest Date'). NOTE: per IEEE's own naming, 'Search Latest Date' appears to filter by when a record was added/indexed in Xplore, not the paper's own publication date -- verify this matches what you actually want before relying on it for the review.
+        Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year range ('_Year'); if an exact DateStart/DateEnd is available, uses a day-precise range instead ('_Search Latest Date'). CONFIRMED (per IEEE's own advanced-search form): the day-precise option is explicitly labeled "Date Added to IEEE Xplore", a separate, mutually exclusive radio button from "Publication Year" -- so this day-precise range filters by index/add date, not the paper's own publication date, and IEEE has no day- or month-precise publication-date filter at all.
         """
         dateStart = infos.get("DateStart")
         dateEnd = infos.get("DateEnd")
@@ -64,7 +92,7 @@ class IEEECrawler(LibraryCrawler):
                 if (len(infos["Keyword"]) - i > 1):
                     key = key + ' AND '
             key = key + ')'
-        elif infos["SearchWhere"] == SearchWhere.Text:# | _:
+        elif infos["SearchWhere"] in (SearchWhere.Text, SearchWhere.All):
             for i, keyword in enumerate(infos["Keyword"]):
                 key += f"%22{keyword}%22"
                 if (i < len(infos["Keyword"])-1):

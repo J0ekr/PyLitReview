@@ -12,7 +12,7 @@ import pandas as pd
 # Libraries/search-fields pylitreview.py actually has crawling logic for.
 # Keep in sync with pylitreview.Library / pylitreview.SearchWhere.
 VALID_LIBRARIES = {"IEEE", "ACM", "ScienceDirect"}
-VALID_SEARCH_WHERE = {"Title", "Abstract", "TitleAbstract", "Text"}
+VALID_SEARCH_WHERE = {"Title", "Abstract", "TitleAbstract", "Text", "All"}
 
 DEFAULT_YEAR_START = 1900
 

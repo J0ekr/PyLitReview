@@ -7,6 +7,7 @@ class SearchWhere(Enum):
     Abstract = 2
     TitleAbstract = 3  # Keywords have to be in Title OR Abstract
     Text = 4
+    All = 5  # Search across every field the library's own "all fields" mode covers
 
 
 class Library(Enum):

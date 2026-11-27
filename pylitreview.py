@@ -30,6 +30,23 @@ def setupCrawler(targetLibrary, outputFolderBib):
     return driver
 
 
+def build_url(infos):
+    """
+    Build the search URL for infos["Library"] without driving a browser.
+
+    Attributes
+    ----------
+    infos : dict
+        The information about the search
+    """
+    crawler = CRAWLERS.get(infos["Library"])
+    if crawler is None:
+        print_debug(f'Error: Library {infos["Library"]} not yet supported', 0)
+        return ""
+
+    return crawler.build_search_url(infos)
+
+
 def crawl(infos, outputFolderBib):
     """
     Crawl the target library and save the bib file

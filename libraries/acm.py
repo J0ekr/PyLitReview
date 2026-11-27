@@ -90,6 +90,10 @@ class ACMCrawler(LibraryCrawler):
             url += f'&AllField={titleSearch}&startPage='
             return url
 
+        elif infos["SearchWhere"] == SearchWhere.All:
+            print_debug("Searching ACM across all fields", 0)
+            titleSearch = f"doSearch?fillQuickSearch=false&target=advanced&expand=dl&AllField={search}"
+
         elif infos["SearchWhere"] == SearchWhere.Text:
             print_debug("Quicksearching ACM")
             raise NotImplementedError("Can't use 'set' on an ADC!")

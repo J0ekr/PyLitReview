@@ -14,7 +14,26 @@ MAP_SEARCH_WHERE = {
     "Abstract": SearchWhere.Abstract,
     "TitleAbstract": SearchWhere.TitleAbstract,
     "Text": SearchWhere.Text,
+    "All": SearchWhere.All,
 }
+
+
+def fill_job_urls(file_job):
+    """Compute and write the search URL for every row in file_job without driving a browser."""
+    df_job = pd.read_csv(file_job)
+    df_job.Done = df_job.Done.fillna("")
+    df_job.Url = df_job.Url.fillna("")
+    df_job.Library = df_job.Library.map(MAP_LIBRARY)
+    df_job.SearchWhere = df_job.SearchWhere.map(MAP_SEARCH_WHERE)
+
+    for i, row in df_job.iterrows():
+        infos = row.to_dict()
+        infos["Keyword"] = [infos[k] for k in infos if k.startswith("Key")]
+        df_job.loc[i, "Url"] = pylitreview.build_url(infos)
+
+    df_job.Library = df_job.Library.apply(lambda x: str(x).split(".")[-1])
+    df_job.SearchWhere = df_job.SearchWhere.apply(lambda x: str(x).split(".")[-1])
+    df_job.to_csv(file_job, index=False)
 
 
 def run_job(file_job, output_folder_bib):
@@ -58,7 +77,12 @@ def main():
     )
     args = parser.parse_args()
 
-    for file_job in tqdm.tqdm(glob.glob(f"{args.jobs_dir}/*.csv"), desc="Jobs"):
+    job_files = glob.glob(f"{args.jobs_dir}/*.csv")
+
+    for file_job in tqdm.tqdm(job_files, desc="Filling URLs"):
+        fill_job_urls(file_job)
+
+    for file_job in tqdm.tqdm(job_files, desc="Jobs"):
         run_job(file_job, args.output_folder_bib)
 
 
