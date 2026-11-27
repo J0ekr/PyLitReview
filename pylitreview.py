@@ -29,9 +29,9 @@ def setupCrawler(targetLibrary, outputFolderBib):
     options.add_experimental_option("prefs", p)
     driver = webdriver.Chrome(options=options)
 
-    # CONFIRMED needed for non-headless runs: a webdriver-controlled, non-headless
-    # Chrome session silently drops downloads (no dialog, no exception -- the
-    # click just does nothing) unless this is granted explicitly. Headless Chrome
+    # Needed for non-headless runs: a webdriver-controlled, non-headless Chrome
+    # session silently drops downloads (no dialog, no exception -- the click
+    # just does nothing) unless this is granted explicitly. Headless Chrome
     # allows downloads by default, which is why this never mattered before.
     driver.execute_cdp_cmd(
         "Page.setDownloadBehavior", {"behavior": "allow", "downloadPath": os.path.abspath(outputFolderBib)}

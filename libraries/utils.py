@@ -50,11 +50,6 @@ def getElement(driver, by, value, number=None, timeOut=3, maxTry=5):
             if elements:
                 return True, elements
 
-        # CONFIRMED: this bound was previously unreachable whenever the element
-        # never appeared at all (as opposed to appearing then vanishing), since
-        # the old code only checked/incremented `i` from inside the
-        # `len(...) > number` branch -- causing a silent, permanent hang (e.g. a
-        # genuine zero-results page that never renders the awaited element).
         if i >= maxTry:
             print_debug(f'Error: Failed to find {value} by {by}', 0)
             return False, None
@@ -85,13 +80,13 @@ def getFileNameOutput(infos, outputFolderBib, pagenr):
 
 def sanitize_bibtex_keys(path):
     """
-    Rewrite `path` in place so every entry key is pybtex-safe. CONFIRMED
-    needed for Scopus's raw BibTeX export, which can emit keys containing a
-    space (e.g. from a compound surname -- invalid BibTeX syntax, hard parse
-    error) and duplicate keys across entries (e.g. two different papers both
-    keyed the same AuthorYear -- pybtex raises BibliographyDataError, not
-    just a warning). Strips whitespace from each key and appends an a/b/c...
-    suffix to later duplicates.
+    Rewrite `path` in place so every entry key is pybtex-safe. Needed for
+    Scopus's raw BibTeX export, which can emit keys containing a space (e.g.
+    from a compound surname -- invalid BibTeX syntax, hard parse error) and
+    duplicate keys across entries (e.g. two different papers both keyed the
+    same AuthorYear -- pybtex raises BibliographyDataError, not just a
+    warning). Strips whitespace from each key and appends an a/b/c... suffix
+    to later duplicates.
     """
     with open(path, encoding="utf-8") as f:
         content = f.read()

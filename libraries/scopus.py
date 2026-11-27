@@ -19,18 +19,46 @@ PROFILE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 
 class ScopusCrawler(LibraryCrawler):
     """
-    STUB, and architecturally different from ACM/IEEE/ScienceDirect: CONFIRMED that Scopus has no navigable search-results URL at all. A real search there lands on e.g. .../pages/search/publications?searchId=<uuid>
-    -- an opaque ID the server assigns after processing the query, not an encoding of the query itself. So build_search_url below can build a *correct query string* (useful for debugging/logging), but `driver.get()`-ing the URL it returns will NOT reproduce that search
-    -- there's nothing for the server to decode. _submit_query drives the UI directly instead (type the query into the Monaco editor, click Search, read the resulting searchId URL) -- CONFIRMED working in a live, non-headless run (see _submit_query's docstring).
+    Architecturally different from ACM/IEEE/ScienceDirect: Scopus has no
+    navigable search-results URL. A real search lands on e.g.
+    .../pages/search/publications?searchId=<uuid> -- an opaque ID the server
+    assigns after processing the query, not an encoding of the query itself.
+    `build_search_url` below builds a readable query string for
+    debugging/logging only; `driver.get()`-ing it will NOT reproduce the
+    search. `_submit_query` drives the UI directly instead (type the query
+    into the Monaco editor, click Search, read back the resulting searchId
+    URL).
 
-    CONFIRMED live: browsing/searching needs no sign-in at all -- it ran anonymously and returned full results (institutional access was recognized by IP, same as ScienceDirect/IEEE on a university network), with a clean "{n} documents found" count and an Export button right in the results toolbar. CONFIRMED live: clicking Export while signed out blocks with "To use this feature you must have a Scopus account. Sign in or create account" -- so, unlike the search step, save_results's export-to-bib path needs an authenticated session. Signing in is deliberately NOT automated here (no credentials are ever scripted): 
+    Browsing/searching needs no sign-in (institutional IP access covers it,
+    same as ScienceDirect/IEEE). Exporting to BibTeX does need an
+    authenticated session ("To use this feature you must have a Scopus
+    account" when signed out). Signing in is never automated here --
     `configure_chrome_options` points Chrome at a dedicated, persistent
-    `--user-data-dir` (PROFILE_DIR below) instead of a throwaway profile, so a person only has to sign in by hand once -- the session cookie then survives across runs/processes the same way it would in a normal browser you keep reusing. `save_results` still checks `_is_signed_in` on every row and, if that profile ever isn't signed in (first use, or the cookie expired), blocks on an `input()` prompt asking the person to sign in in the visible window before continuing -- so this can sit in the normal automated multi-library loop without ever scripting credentials. The full search->export->download->rename->sanitize flow below is CONFIRMED working end-to-end against a live, signed-in session (see each helper's docstring).
+    `--user-data-dir` (PROFILE_DIR) so a person only has to sign in by hand
+    once, and the cookie then survives across runs like a normal browser
+    profile. `save_results` checks `_is_signed_in` on every row and, if that
+    profile isn't signed in (first use, or an expired cookie), blocks on an
+    `input()` prompt asking for a manual sign-in in the visible window.
 
-    - Field codes (confirmed from Scopus's own field-code picker): ALL(...) (no field code is the same as ALL), TITLE(...), ABS(...), TITLE-ABS(...) (title+abstract only -- exactly our TitleAbstract semantics, unlike ACM/ScienceDirect's broader tak-style field), TITLE-ABS-KEY(...) (adds Keywords on top of TITLE-ABS, not used here), AUTHOR-NAME(...), INDEXTERMS(...), KEY(...) (Keywords), AUTHKEY(...) (Author Keywords specifically), SRCTITLE(...), VOLUME(...), ISSUE(...), PAGES(...), DOI(...), LANGUAGE(...), DOCTYPE(...), PUBYEAR.
-    - Boolean operators: OR, AND, AND NOT (a bare NOT is not valid, unlike ACM/ScienceDirect). Proximity: W/n (unordered), PRE/n (ordered). Precedence without parentheses: OR > W/n,PRE/n > AND > AND NOT.
-    - Wildcards `*` (any number of characters) and `?` (exactly one) are supported, e.g. `*somatic complaint wom?n` -- Elsevier's own example uses them unquoted, suggesting wildcards and quoted phrases are mutually exclusive here too, like ACM, though that isn't explicitly confirmed.
-    - Publication year is filtered inline in the query string itself (`PUBYEAR AFT 1993`/`PUBYEAR BEF ...`), not via a separate URL parameter like ACM/IEEE/ScienceDirect -- and whether AFT/BEF are inclusive or exclusive of the given year isn't confirmed. Only year-level precision has been seen; no day/month syntax found.
+    Query syntax (from Scopus's own field-code picker and search guide):
+    - Field codes: ALL(...) (no field code is the same as ALL), TITLE(...),
+      ABS(...), TITLE-ABS(...) (title+abstract -- our TitleAbstract),
+      TITLE-ABS-KEY(...) (adds Keywords, not used here), AUTHOR-NAME(...),
+      INDEXTERMS(...), KEY(...) (Keywords), AUTHKEY(...) (Author Keywords),
+      SRCTITLE(...), VOLUME(...), ISSUE(...), PAGES(...), DOI(...),
+      LANGUAGE(...), DOCTYPE(...), PUBYEAR.
+    - Boolean operators: OR, AND, AND NOT (a bare NOT is not valid, unlike
+      ACM/ScienceDirect). Proximity: W/n (unordered), PRE/n (ordered).
+      Precedence without parentheses: OR > W/n,PRE/n > AND > AND NOT.
+    - Wildcards `*` (any number of characters) and `?` (exactly one) are
+      supported, e.g. `*somatic complaint wom?n` -- Scopus's own example
+      uses them unquoted, so they're sent unquoted here too (unconfirmed
+      whether quoting would actually break them, as it does on ACM).
+    - Publication year is filtered inline in the query string itself
+      (`PUBYEAR AFT yyyy`/`PUBYEAR BEF yyyy`), not via a separate URL
+      parameter like ACM/IEEE/ScienceDirect. Whether AFT/BEF are inclusive
+      or exclusive of the given year is unconfirmed; only year-level
+      precision exists (no day/month syntax).
     """
 
     def configure_chrome_options(self, options):
@@ -42,9 +70,7 @@ class ScopusCrawler(LibraryCrawler):
         options.add_argument(f"--user-data-dir={PROFILE_DIR}")
 
     def _is_wildcard(self, keyword):
-        """
-        Elsevier's own example query uses `*`/`?` unquoted, suggesting wildcards and quoted phrases are mutually exclusive here too, like ACM -- unconfirmed but applied defensively.
-        """
+        """Scopus's own example sends wildcards unquoted; mirrored here defensively."""
         return "*" in keyword or "?" in keyword
 
     def _build_query(self, infos):
@@ -61,14 +87,20 @@ class ScopusCrawler(LibraryCrawler):
         return f'{field}({terms}) AND PUBYEAR AFT {infos["YearStart"]} AND PUBYEAR BEF {infos["YearEnd"]}'
 
     def build_search_url(self, infos):
-        # NOT a navigable URL -- CONFIRMED Scopus assigns an opaque searchId
-        # server-side instead of encoding the query in the URL. This is only
-        # a readable packaging of the query string, for debugging/logging.
+        # NOT a navigable URL -- Scopus assigns an opaque searchId server-side
+        # instead of encoding the query in the URL. This is only a readable
+        # packaging of the query string, for debugging/logging.
         return f'https://www.scopus.com/results/results.uri?query={urllib.parse.quote(self._build_query(infos))}'
 
     def _submit_query(self, driver, query):
         """
-        CONFIRMED working in a live, non-headless run: drives Scopus's advanced-search UI -- type `query` into its Monaco query editor and click Search -- since there's no URL to just driver.get() to. Returns the resulting searchId URL, or None if a step failed. editor.send_keys() does NOT work (ElementNotInteractableException -- the wrapper div isn't itself an editable element), so ActionChains is used instead to send keys to whatever has OS/browser-level focus. No cookie-consent banner or sign-in wall was encountered in testing.
+        Drives Scopus's advanced-search UI -- type `query` into its Monaco
+        query editor and click Search -- since there's no URL to just
+        driver.get() to. Returns the resulting searchId URL, or None if a
+        step failed. editor.send_keys() doesn't work
+        (ElementNotInteractableException -- the wrapper div isn't itself an
+        editable element), so ActionChains is used instead to send keys to
+        whatever has OS/browser-level focus.
         """
         driver.get(ADVANCED_SEARCH_URL)
         time.sleep(3)
@@ -98,32 +130,25 @@ class ScopusCrawler(LibraryCrawler):
         return driver.current_url
 
     def _is_signed_in(self, driver):
-        """CONFIRMED live: a signed-out page has a data-testid="header-sign-in" element in the header; it disappears once signed in."""
+        """A signed-out page has a data-testid="header-sign-in" element in the header; it disappears once signed in."""
         return len(driver.find_elements(By.CSS_SELECTOR, '[data-testid="header-sign-in"]')) == 0
 
     def _read_result_count(self, driver, timeout=15, poll=1, zero_confirm=2):
         """
-        CONFIRMED live: the results header reads e.g. "771 documents found"
-        (data-testid="label-search-results-header") when there ARE matches.
-        CONFIRMED live (2026-11-27, a genuine zero-result row): that header
-        element never renders at all on a true zero-results page -- it shows
-        "No documents matching your keywords were found" instead. Either one
-        can take a moment to render after the search is submitted, so this
-        polls for up to `timeout` seconds checking for both on every
-        iteration, rather than checking once immediately (which could catch
-        the page mid-render and wrongly treat a slow-to-appear zero-results
-        page as a failure) or waiting on only one of them (which hangs
-        forever if that one is the one that was never going to appear).
+        Reads the result count after a search. The results header
+        (data-testid="label-search-results-header") shows e.g. "771
+        documents found" when there are matches; on a genuine zero-results
+        page it never renders at all, showing "No documents matching your
+        keywords were found" instead. Both can take a moment to appear after
+        the search is submitted, and Scopus's SPA can also leave the
+        *previous* search's "No documents" banner on screen for a moment
+        while a new, real-result search is still loading.
 
-        CONFIRMED live (2026-11-27, a second case): Scopus's SPA can also
-        leave the PREVIOUS search's "No documents" banner on screen for a
-        moment while a new, real-result search is still loading -- a stale
-        read of that text alone caused a row with genuine matches to be
-        recorded and skipped as zero. So the header (real content) is
-        checked first every iteration and wins immediately if present;
-        the no-results text is only trusted once it has been seen
-        continuously for `zero_confirm` seconds, since a real zero-results
-        page stays that way while a stale leftover gets replaced quickly.
+        To handle this: the header (real content) is checked first on every
+        poll and wins immediately if present; the no-results text is only
+        trusted once it has been seen continuously for `zero_confirm`
+        seconds, since a real zero-results page stays that way while a stale
+        leftover banner gets replaced quickly. Bounded by `timeout` either way.
         """
         deadline = time.time() + timeout
         zero_since = None
@@ -151,7 +176,13 @@ class ScopusCrawler(LibraryCrawler):
 
     def _export_to_bib(self, driver, count):
         """
-        CONFIRMED working in a live, signed-in run: open the results-toolbar Export dropdown, pick BibTeX, switch the resulting dialog's document selection from the "all documents on this page" default to the explicit range radio, type `count` into the (now-enabled) "to" field, and click the dialog's own submit button. The toolbar's Export trigger is disambiguated from the dialog's own buttons (several of which also say "Export") via aria-haspopup="menu", which only the trigger has.
+        Opens the results-toolbar Export dropdown, picks BibTeX, switches the
+        resulting dialog's document selection from the "all documents on
+        this page" default to the explicit range radio, types `count` into
+        the (now-enabled) "to" field, and clicks the dialog's own submit
+        button. The toolbar's Export trigger is disambiguated from the
+        dialog's own buttons (several of which also say "Export") via
+        aria-haspopup="menu", which only the trigger has.
         """
         success, export_button = getElement(
             driver, by=By.XPATH, value='//button[@aria-haspopup="menu" and normalize-space(.)="Export"]', number=0
@@ -196,7 +227,10 @@ class ScopusCrawler(LibraryCrawler):
 
     def _wait_for_download(self, output_folder_bib, max_wait=60):
         """
-        Poll output_folder_bib for the `export_<uuid>_<timestamp>.bib` file Scopus's export produces -- CONFIRMED filename pattern from a live download. Chrome writes it as `.crdownload` until the download finishes and only then renames it to the final `.bib` name, so a glob match on the finished name alone is enough.
+        Polls output_folder_bib for the `export_<uuid>_<timestamp>.bib` file
+        Scopus's export produces. Chrome writes it as `.crdownload` until the
+        download finishes and only then renames it to the final `.bib` name,
+        so a glob match on the finished name alone is enough.
         """
         deadline = time.time() + max_wait
         while time.time() < deadline:
@@ -226,7 +260,7 @@ class ScopusCrawler(LibraryCrawler):
             driver.refresh()
             time.sleep(2)
             if not self._is_signed_in(driver):
-                print_debug("Error: still not signed in to Scopus -- CONFIRMED live that Export is blocked for signed-out sessions; skipping this row", 0)
+                print_debug("Error: still not signed in to Scopus -- Export is blocked for signed-out sessions; skipping this row", 0)
                 return False, url, -1
 
         success, count = self._read_result_count(driver)

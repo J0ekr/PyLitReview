@@ -31,7 +31,7 @@ class IEEECrawler(LibraryCrawler):
 
     def _get_range_param(self, infos):
         """
-        Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year range ('_Year'); if an exact DateStart/DateEnd is available, uses a day-precise range instead ('_Search Latest Date'). CONFIRMED (per IEEE's own advanced-search form): the day-precise option is explicitly labeled "Date Added to IEEE Xplore", a separate, mutually exclusive radio button from "Publication Year" -- so this day-precise range filters by index/add date, not the paper's own publication date, and IEEE has no day- or month-precise publication-date filter at all.
+        Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year range ('_Year'); if an exact DateStart/DateEnd is available, uses a day-precise range instead ('_Search Latest Date'). Per IEEE's own advanced-search form, that day-precise option is explicitly labeled "Date Added to IEEE Xplore", a separate, mutually exclusive radio button from "Publication Year" -- so this day-precise range filters by index/add date, not the paper's own publication date, and IEEE has no day- or month-precise publication-date filter at all.
         """
         dateStart = infos.get("DateStart")
         dateEnd = infos.get("DateEnd")
