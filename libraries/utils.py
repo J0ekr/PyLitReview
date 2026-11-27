@@ -1,5 +1,6 @@
 import os
 import re
+import string
 import time
 
 from selenium.common.exceptions import NoSuchElementException
@@ -87,6 +88,38 @@ def getFileNameOutput(infos, outputFolderBib, pagenr):
     name = ("--".join(infos["Keyword"])).replace(" ","-")
     searchWhere = str(infos["SearchWhere"]).split(".")[-1]
     return f'{outputFolderBib}{library}_{name}_{searchWhere}_page{pagenr}_{infos["YearStart"]}-{infos["YearEnd"]}.bib'
+
+
+def sanitize_bibtex_keys(path):
+    """
+    Rewrite `path` in place so every entry key is pybtex-safe. CONFIRMED
+    needed for Scopus's raw BibTeX export, which can emit keys containing a
+    space (e.g. from a compound surname -- invalid BibTeX syntax, hard parse
+    error) and duplicate keys across entries (e.g. two different papers both
+    keyed the same AuthorYear -- pybtex raises BibliographyDataError, not
+    just a warning). Strips whitespace from each key and appends an a/b/c...
+    suffix to later duplicates.
+    """
+    with open(path, encoding="utf-8") as f:
+        content = f.read()
+
+    seen = {}
+
+    def fix_key(match):
+        entry_type = match.group(1)
+        key = re.sub(r"\s+", "", match.group(2))
+        if key in seen:
+            seen[key] += 1
+            suffix = string.ascii_lowercase[seen[key] - 1] if seen[key] <= 26 else str(seen[key])
+            key = key + suffix
+        else:
+            seen[key] = 0
+        return f"{entry_type}{{{key},"
+
+    fixed = re.sub(r"(@\w+)\{([^,{}\n]+),", fix_key, content)
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(fixed)
 
 
 def save_screenshot(driver, infos, path = "./screenshots/"):
