@@ -14,32 +14,15 @@ from .utils import getElement, getFileNameOutput, isExactDate, print_debug, save
 
 class IEEECrawler(LibraryCrawler):
     """
-    `queryText` is built as an IEEE Xplore Command Search query, not just raw
-    field:"value" pairs -- see https://ieeexplore.ieee.org help > Searching >
-    Search Examples for the authoritative reference. Relevant rules:
+    `queryText` is built as an IEEE Xplore Command Search query, not just raw field:"value" pairs -- see https://ieeexplore.ieee.org help > Searching > Search Examples for the authoritative reference. Relevant rules:
 
-    - Operators AND, OR, NOT, NEAR/n, ONEAR/n must be all caps; without
-      parentheses the default precedence is NEAR/ONEAR > NOT > AND > OR.
-    - A field tag (e.g. "Document Title":"value") restricts a term to that
-      field. An unqualified quoted term (no field tag) searches "All
-      Metadata" by default -- but IEEE's own docs say it searches full text
-      *and* metadata instead if the querying account is signed in and has
-      set that preference, so SearchWhere.Text/All's unqualified queryText
-      is metadata-only unless the account used to run the crawl has that
-      preference enabled. "Metadata" itself means abstract, title, and
-      indexing terms -- not the paper's body text.
+    - Operators AND, OR, NOT, NEAR/n, ONEAR/n must be all caps; without parentheses the default precedence is NEAR/ONEAR > NOT > AND > OR.
+    - A field tag (e.g. "Document Title":"value") restricts a term to that field. An unqualified quoted term (no field tag) searches "All Metadata" by default -- but IEEE's own docs say it searches full text *and* metadata instead if the querying account is signed in and has set that preference, so SearchWhere.Text/All's unqualified queryText is metadata-only unless the account used to run the crawl has that preference enabled. "Metadata" itself means abstract, title, and indexing terms -- not the paper's body text.
     - Wildcards only work inside quotes or alongside NEAR/ONEAR.
-    - A multi-word phrase, or any term containing a non-alphanumeric
-      character (e.g. a hyphen), must be quoted.
-    - Up to 25 search terms per clause; each word in a quoted phrase counts
-      separately toward that limit.
+    - A multi-word phrase, or any term containing a non-alphanumeric character (e.g. a hyphen), must be quoted.
+    - Up to 25 search terms per clause; each word in a quoted phrase counts separately toward that limit.
 
-    IEEE's structured advanced search UI exposes a separate, explicit "in"
-    field dropdown (All Metadata / Full Text & Metadata / Full Text Only /
-    Document Title / Authors / Abstract / Author Keywords / ... 26 fields
-    total) that this crawler does not use -- it only ever builds Command
-    Search field-tag queries, which support a narrower overlapping set of
-    field names (see titAbsDict below).
+    IEEE's structured advanced search UI exposes a separate, explicit "in" field dropdown (All Metadata / Full Text & Metadata / Full Text Only / Document Title / Authors / Abstract / Author Keywords / ... 26 fields total) that this crawler does not use -- it only ever builds Command Search field-tag queries, which support a narrower overlapping set of field names (see titAbsDict below).
     """
 
     def configure_chrome_options(self, options):

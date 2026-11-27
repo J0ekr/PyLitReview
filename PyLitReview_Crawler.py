@@ -8,7 +8,12 @@ import tqdm
 import pylitreview
 from pylitreview import Library, SearchWhere
 
-MAP_LIBRARY = {"ACM": Library.ACM, "IEEE": Library.IEEE, "ScienceDirect": Library.ScienceDirect}
+MAP_LIBRARY = {
+    "ACM": Library.ACM,
+    "IEEE": Library.IEEE,
+    "ScienceDirect": Library.ScienceDirect,
+    "Scopus": Library.Scopus,
+}
 MAP_SEARCH_WHERE = {
     "Title": SearchWhere.Title,
     "Abstract": SearchWhere.Abstract,

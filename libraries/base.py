@@ -14,6 +14,7 @@ class Library(Enum):
     IEEE = 1
     ACM = 2
     ScienceDirect = 3
+    Scopus = 4
 
 
 class LibraryCrawler(ABC):

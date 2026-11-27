@@ -11,7 +11,7 @@ import pandas as pd
 
 # Libraries/search-fields pylitreview.py actually has crawling logic for.
 # Keep in sync with pylitreview.Library / pylitreview.SearchWhere.
-VALID_LIBRARIES = {"IEEE", "ACM", "ScienceDirect"}
+VALID_LIBRARIES = {"IEEE", "ACM", "ScienceDirect", "Scopus"}
 VALID_SEARCH_WHERE = {"Title", "Abstract", "TitleAbstract", "Text", "All"}
 
 # (library, search_where) combos that are valid individually but have no
@@ -93,6 +93,12 @@ def _warn_library_limitations(spec, path):
             "\"Date Added to IEEE Xplore\" (index/add date). A full date was given, so IEEE rows will use "
             "that day-precise index-date range; give IEEE a bare year instead if you want publication-date "
             f"filtering in {path}"
+        )
+
+    if "Scopus" in spec.get("libraries", []) and (spec.get("date_start") or spec.get("date_end")):
+        _warn(
+            "Scopus has no day/month-precise date filtering -- only PUBYEAR AFT/BEF (year-level) is used, "
+            f"so the exact date given is truncated to its year for the live Scopus query in {path}"
         )
 
 

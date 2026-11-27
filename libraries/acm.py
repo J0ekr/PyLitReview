@@ -40,7 +40,7 @@ class ACMCrawler(LibraryCrawler):
     """
 
     def configure_chrome_options(self, options):
-        options.add_argument('headless')
+        # 'headless' temporarily disabled so the crawl can be watched live.
         options.add_argument("disable-gpu")
 
     def _is_wildcard(self, keyword):
@@ -196,9 +196,9 @@ class ACMCrawler(LibraryCrawler):
             if (successElement):
                 elementButtonDownload.click()
             else:
-                False, -1
+                return False, -1
         else:
-            False, -1
+            return False, -1
 
         return True, 1
 
