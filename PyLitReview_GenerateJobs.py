@@ -76,6 +76,17 @@ def _parse_date_bound(value, field_name, default_year, path):
 
 def _warn_library_limitations(spec, path):
     """Flag known per-library query-syntax gaps (see libraries/*.py docstrings) that a bare pandas/CSV job row can't otherwise surface before the live crawl runs."""
+    multiword_wildcard_keywords = sorted(
+        {kw for group in spec["keyword_groups"] for kw in group if WILDCARD_CHARS & set(kw) and " " in kw}
+    )
+    if multiword_wildcard_keywords:
+        _warn(
+            f"These keyword_groups terms combine a wildcard (*/?) with a multi-word phrase -- untested "
+            f"across all libraries: ACM/Scopus send wildcard terms unquoted, which loses phrase adjacency, "
+            f"and IEEE always quotes terms, so it's unconfirmed whether a wildcard still works inside a "
+            f"quoted multi-word phrase there: {multiword_wildcard_keywords} in {path}"
+        )
+
     if "ScienceDirect" in spec["libraries"]:
         wildcard_keywords = sorted(
             {kw for group in spec["keyword_groups"] for kw in group if WILDCARD_CHARS & set(kw)}
