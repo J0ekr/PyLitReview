@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+import argparse
+import glob
+
+import pandas as pd
+import tqdm
+
+import pylitreview
+from pylitreview import Library, SearchWhere
+
+MAP_LIBRARY = {"ACM": Library.ACM, "IEEE": Library.IEEE, "ScienceDirect": Library.ScienceDirect}
+MAP_SEARCH_WHERE = {
+    "Title": SearchWhere.Title,
+    "Abstract": SearchWhere.Abstract,
+    "TitleAbstract": SearchWhere.TitleAbstract,
+    "Text": SearchWhere.Text,
+}
+
+
+def run_job(file_job, output_folder_bib):
+    df_job = pd.read_csv(file_job)
+    df_job.Done = df_job.Done.fillna("")
+
+    sort_columns = ["Done", "Library", "Key1", "Key2", "YearStart", "YearEnd", "SearchWhere"]
+    ascending = [False] + [True] * (len(sort_columns) - 1)
+    df_job = df_job.sort_values(sort_columns, ascending=ascending)
+    df_job.Library = df_job.Library.map(MAP_LIBRARY)
+    df_job.SearchWhere = df_job.SearchWhere.map(MAP_SEARCH_WHERE)
+
+    for i, row in tqdm.tqdm(df_job.iterrows(), total=len(df_job), desc="Searches in job"):
+        if row.Done != "":
+            continue
+
+        infos = row.to_dict()
+        infos["Keyword"] = [infos[k] for k in infos if k.startswith("Key")]
+
+        success, url, search_result_count = pylitreview.crawl(infos, output_folder_bib)
+        df_job.loc[i, "Url"] = url
+        if success:
+            df_job.loc[i, "Done"] = True
+            df_job.loc[i, "Results"] = search_result_count
+
+            df_job_out = df_job.copy()
+            df_job_out.Library = df_job_out.Library.apply(lambda x: str(x).split(".")[-1])
+            df_job_out.SearchWhere = df_job_out.SearchWhere.apply(lambda x: str(x).split(".")[-1])
+            df_job_out.to_csv(file_job, index=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run all pending PyLitReview crawl jobs in a jobs folder.")
+    parser.add_argument("--jobs-dir", default="./jobs/", help="Folder containing job CSVs (default: ./jobs/)")
+    parser.add_argument(
+        "--output-folder-bib", default="./files/", help="Folder to download .bib files into (default: ./files/)"
+    )
+    args = parser.parse_args()
+
+    for file_job in tqdm.tqdm(glob.glob(f"{args.jobs_dir}/*.csv"), desc="Jobs"):
+        run_job(file_job, args.output_folder_bib)
+
+
+if __name__ == "__main__":
+    main()

@@ -17,4 +17,4 @@ Updated for Python 3.10 usage (Fixed deprecated selenium code and added enums & 
   + `languages`/`publication_types`: optional, recorded in the job CSV for documentation but not yet enforced by any crawler
   + any unsupported value is skipped with a warning when you run `PyLitReview_GenerateJobs.py`, not a hard error
 * Generate the job CSV with `python PyLitReview_GenerateJobs.py search/search.json`
-* Run the crawling jobs using `PyLitReview_Crawler`
+* Run the pending jobs with `python PyLitReview_Crawler.py` (`--jobs-dir`/`--output-folder-bib` default to `./jobs/`/`./files/`)
