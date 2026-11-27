@@ -20,8 +20,12 @@ MAP_SEARCH_WHERE = {
 def run_job(file_job, output_folder_bib):
     df_job = pd.read_csv(file_job)
     df_job.Done = df_job.Done.fillna("")
+    df_job.Url = df_job.Url.fillna("")
 
-    sort_columns = ["Done", "Library", "Key1", "Key2", "YearStart", "YearEnd", "SearchWhere"]
+    key_columns = sorted(
+        (c for c in df_job.columns if c.startswith("Key")), key=lambda c: int(c[len("Key"):])
+    )
+    sort_columns = ["Done", "Library", *key_columns, "YearStart", "YearEnd", "SearchWhere"]
     ascending = [False] + [True] * (len(sort_columns) - 1)
     df_job = df_job.sort_values(sort_columns, ascending=ascending)
     df_job.Library = df_job.Library.map(MAP_LIBRARY)
