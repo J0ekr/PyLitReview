@@ -101,17 +101,53 @@ class ScopusCrawler(LibraryCrawler):
         """CONFIRMED live: a signed-out page has a data-testid="header-sign-in" element in the header; it disappears once signed in."""
         return len(driver.find_elements(By.CSS_SELECTOR, '[data-testid="header-sign-in"]')) == 0
 
-    def _read_result_count(self, driver):
-        """CONFIRMED live: the results header reads e.g. "771 documents found" (data-testid="label-search-results-header")."""
-        success, header = getElement(
-            driver, by=By.CSS_SELECTOR, value='[data-testid="label-search-results-header"]', number=0
-        )
-        if not success:
-            print_debug("Error: Scopus results-count header not found", 0)
-            return False, -1
+    def _read_result_count(self, driver, timeout=15, poll=1, zero_confirm=2):
+        """
+        CONFIRMED live: the results header reads e.g. "771 documents found"
+        (data-testid="label-search-results-header") when there ARE matches.
+        CONFIRMED live (2026-11-27, a genuine zero-result row): that header
+        element never renders at all on a true zero-results page -- it shows
+        "No documents matching your keywords were found" instead. Either one
+        can take a moment to render after the search is submitted, so this
+        polls for up to `timeout` seconds checking for both on every
+        iteration, rather than checking once immediately (which could catch
+        the page mid-render and wrongly treat a slow-to-appear zero-results
+        page as a failure) or waiting on only one of them (which hangs
+        forever if that one is the one that was never going to appear).
 
-        match = re.search(r"[\d,]+", header.text)
-        return True, int(match.group().replace(",", "")) if match else 0
+        CONFIRMED live (2026-11-27, a second case): Scopus's SPA can also
+        leave the PREVIOUS search's "No documents" banner on screen for a
+        moment while a new, real-result search is still loading -- a stale
+        read of that text alone caused a row with genuine matches to be
+        recorded and skipped as zero. So the header (real content) is
+        checked first every iteration and wins immediately if present;
+        the no-results text is only trusted once it has been seen
+        continuously for `zero_confirm` seconds, since a real zero-results
+        page stays that way while a stale leftover gets replaced quickly.
+        """
+        deadline = time.time() + timeout
+        zero_since = None
+        while time.time() < deadline:
+            headers = driver.find_elements(By.CSS_SELECTOR, '[data-testid="label-search-results-header"]')
+            if headers:
+                match = re.search(r"[\d,]+", headers[0].text)
+                if match:
+                    return True, int(match.group().replace(",", ""))
+                # Header element exists but hasn't been populated with a count
+                # yet (e.g. mid-animation/loading placeholder) -- keep polling.
+                zero_since = None
+            elif driver.find_elements(By.XPATH, '//*[contains(text(), "No documents matching your keywords were found")]'):
+                if zero_since is None:
+                    zero_since = time.time()
+                elif time.time() - zero_since >= zero_confirm:
+                    return True, 0
+            else:
+                zero_since = None
+
+            time.sleep(poll)
+
+        print_debug("Error: Scopus results-count header not found (neither a count nor a zero-results message appeared)", 0)
+        return False, -1
 
     def _export_to_bib(self, driver, count):
         """

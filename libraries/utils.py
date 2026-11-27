@@ -3,8 +3,6 @@ import re
 import string
 import time
 
-from selenium.common.exceptions import NoSuchElementException
-
 DEBUG = 0
 
 
@@ -44,30 +42,25 @@ def getElement(driver, by, value, number=None, timeOut=3, maxTry=5):
 
     i = 0
     while True:
+        elements = driver.find_elements(by=by, value=value)
         if (number != None):
-            if len(driver.find_elements(by=by, value=value)) > number:
-                try:
-                    element = driver.find_elements(by=by, value=value)[number]
-                    return True, element
-                except:
-                    if i >= maxTry:
-                        print_debug(f'Error: Failed to find {value} by {by}', 0)
-                        return False, None
-                    else:
-                        print_debug(f'Retrying to find to find {value} by {by}', 2)
-                    i +=1
+            if len(elements) > number:
+                return True, elements[number]
         else:
-            try:
-                driver.find_element(by=by, value=value)
-                elements = driver.find_elements(by=by, value=value)
+            if elements:
                 return True, elements
-            except NoSuchElementException:
-                if i >= maxTry:
-                    print_debug(f'Warning: Failed to find {value} by {by}', 0)
-                    return False, None
-                else:
-                    print_debug(f'Retrying to find to find {value} by {by}', 2)
-                i +=1
+
+        # CONFIRMED: this bound was previously unreachable whenever the element
+        # never appeared at all (as opposed to appearing then vanishing), since
+        # the old code only checked/incremented `i` from inside the
+        # `len(...) > number` branch -- causing a silent, permanent hang (e.g. a
+        # genuine zero-results page that never renders the awaited element).
+        if i >= maxTry:
+            print_debug(f'Error: Failed to find {value} by {by}', 0)
+            return False, None
+        else:
+            print_debug(f'Retrying to find to find {value} by {by}', 2)
+        i += 1
         time.sleep(timeOut)
     return False, None
 

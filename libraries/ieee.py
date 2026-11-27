@@ -257,8 +257,6 @@ class IEEECrawler(LibraryCrawler):
 
         r = int(np.min([math.ceil(searchResultCount / 50), ieee_maxpage]))
 
-        return True, url, searchResultCount
-
         for i in tqdm.tqdm(range(r), desc="pages"):
             toOpen = url + str(i+1)
 
