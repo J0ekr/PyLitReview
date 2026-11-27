@@ -12,10 +12,40 @@ from .utils import getElement, getFileNameOutput, monthFromDate, print_debug, sa
 
 
 class ACMCrawler(LibraryCrawler):
+    """
+    Query syntax notes from ACM's own advanced-search page ("Search Tips for
+    text fields" and the "Search Within" field dropdown):
+
+    - `field1`'s options include AllField (Anywhere), Title,
+      ContentGroupTitle (Publication Title), ContribAuthor (Author),
+      Abstract, Fulltext (Full text), Affiliation, Keyword (Author
+      Keyword), ConferenceLocation, ConferenceSponsor, Contrib (Name),
+      PubIdSortField (ISBN/ISSN), DOI -- only a few of these have crawling
+      logic here (Title, Abstract, All).
+    - Boolean operators AND, OR, NOT; AND is assumed by default both
+      between words within one term and between terms.
+    - Double quotes (straight or curly) give an exact-phrase match; single
+      quotes are ignored.
+    - Wildcards: `*` for any number of characters, `?` for exactly one.
+      NOTE: wildcards do NOT work at the start of a term or inside a
+      quoted phrase -- the opposite of IEEE, where wildcards require
+      quotes. So any keyword containing `*`/`?` must be sent unquoted here.
+    - Special characters `+ - && || ! ( ) { } [ ] ^ " ~ * ? : /` need a
+      backslash to be taken literally rather than as query syntax.
+    - "Search items from" defaults to `expand=dl` (the ACM Full-Text
+      Collection, ACM-sponsored/published content only); the broader
+      `expand=all` (ACM Guide to Computing Literature, which adds citations
+      to other publishers) is never used -- every URL below hardcodes
+      `expand=dl`.
+    """
 
     def configure_chrome_options(self, options):
         options.add_argument('headless')
         options.add_argument("disable-gpu")
+
+    def _is_wildcard(self, keyword):
+        """ACM's search tips say wildcards (`*`/`?`) don't work inside quoted phrases, so such keywords must be sent unquoted."""
+        return "*" in keyword or "?" in keyword
 
     def _get_year_range_params(self, infos):
         """
@@ -54,7 +84,7 @@ class ACMCrawler(LibraryCrawler):
         search = ""
         titleSearch = "doSearch?AllField="
         for i, keyword in enumerate(keywords):
-            search += f"%22{keyword}%22"
+            search += keyword if self._is_wildcard(keyword) else f"%22{keyword}%22"
             if (i < len(keywords)-1):
                 search += f"+{concatentation}+"
 
@@ -75,7 +105,9 @@ class ACMCrawler(LibraryCrawler):
 
                     key = key + '['
                     for j, w in enumerate(lstWhere):
-                        key = f'{key}{titAbsDict[w]}:"{keyword.replace(" ", "+")}"'
+                        term = keyword.replace(" ", "+")
+                        term = term if self._is_wildcard(keyword) else f'"{term}"'
+                        key = f'{key}{titAbsDict[w]}:{term}'
                         if (len(lstWhere) - j > 1):
                             key = key + '+OR+'
                     key = key + ']'
