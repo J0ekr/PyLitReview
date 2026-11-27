@@ -72,7 +72,7 @@ class IEEECrawler(LibraryCrawler):
         else:
             key += "("
             for i, keyword in enumerate(infos["Keyword"]):
-                key += f'"{titAbsDict[searchWhere]}":"{keyword}"'
+                key += f'"{titAbsDict[infos["SearchWhere"]]}":"{keyword}"'
                 if (i < len(infos["Keyword"])-1):
                     key += "+AND+"
                 else:

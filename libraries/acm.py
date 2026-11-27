@@ -99,7 +99,7 @@ class ACMCrawler(LibraryCrawler):
         # The url must end with the page number so we can attach the page number later
         url = f'https://dl.acm.org/action/{titleSearch}&pageSize=50'
         url = url + self._get_year_range_params(infos) + '&startPage='
-        return
+        return url
 
     def _load_bib(self, toOpen, driver):
         """
