@@ -5,7 +5,9 @@
   "year_start": 2021,
   "year_end": 2026,
   "libraries": ["IEEE", "ACM"],
-  "search_where": "TitleAbstract",
+  "search_where": ["Title", "Abstract"],
+  "languages": ["English"],
+  "publication_types": ["Conference Paper", "Journal Article"],
   "keyword_groups": [
     ["Your", "Key", "Words"],
     ["Your", "Key", "Words"]

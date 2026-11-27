@@ -4,22 +4,63 @@ import datetime
 import itertools
 import json
 import os
+import sys
 import time
 
 import pandas as pd
 
+# Libraries/search-fields pylitreview.py actually has crawling logic for.
+# Keep in sync with pylitreview.Library / pylitreview.SearchWhere.
 VALID_LIBRARIES = {"IEEE", "ACM", "ScienceDirect"}
 VALID_SEARCH_WHERE = {"Title", "Abstract", "TitleAbstract", "Text"}
+
+DEFAULT_YEAR_START = 1900
+
+
+def _warn(message):
+    print(f"Warning: {message}", file=sys.stderr)
+
+
+def _filter_supported(requested, valid, field_name, path):
+    supported = [item for item in requested if item in valid]
+    for item in requested:
+        if item not in valid:
+            _warn(
+                f"{field_name} value {item!r} not implemented in pylitreview.py yet "
+                f"(only {sorted(valid)} are supported) in {path} -- skipping it"
+            )
+    if not supported:
+        raise ValueError(f"No supported {field_name} value left after filtering {requested} in {path}")
+    return supported
+
+
+def _coerce_year(value, field_name, default, path):
+    # IEEE/ACM/ScienceDirect's search URLs only accept a bare year
+    # (e.g. "ranges=2021_2026_Year"), never a full date.
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        pass
+
+    try:
+        year = datetime.date.fromisoformat(str(value)).year
+        _warn(
+            f"'{field_name}' is a full date ({value!r}) in {path}, but none of IEEE/ACM/ScienceDirect's "
+            f"search URLs support day-level filtering -- using year {year}"
+        )
+        return year
+    except ValueError:
+        pass
+
+    _warn(f"'{field_name}' must be a whole year (e.g. 2026), got {value!r} in {path} -- falling back to {default}")
+    return default
 
 
 def load_search_spec(path):
     with open(path, encoding="utf-8") as f:
         spec = json.load(f)
 
-    required = [
-        "version", "created", "author",
-        "year_start", "year_end", "libraries", "search_where", "keyword_groups",
-    ]
+    required = ["version", "created", "author", "libraries", "search_where", "keyword_groups"]
     missing = [k for k in required if k not in spec]
     if missing:
         raise ValueError(f"Missing required field(s) in {path}: {', '.join(missing)}")
@@ -29,15 +70,19 @@ def load_search_spec(path):
     except ValueError as e:
         raise ValueError(f"'created' must be an ISO date (YYYY-MM-DD), got {spec['created']!r}") from e
 
-    unknown_libs = set(spec["libraries"]) - VALID_LIBRARIES
-    if unknown_libs:
-        raise ValueError(f"Unknown library/libraries {unknown_libs}, must be one of {VALID_LIBRARIES}")
+    spec["libraries"] = _filter_supported(spec["libraries"], VALID_LIBRARIES, "libraries", path)
 
-    if spec["search_where"] not in VALID_SEARCH_WHERE:
-        raise ValueError(f"search_where must be one of {VALID_SEARCH_WHERE}, got {spec['search_where']!r}")
+    search_where = spec["search_where"]
+    if isinstance(search_where, str):
+        search_where = [search_where]
+    spec["search_where"] = _filter_supported(search_where, VALID_SEARCH_WHERE, "search_where", path)
 
     if not spec["keyword_groups"] or any(not group for group in spec["keyword_groups"]):
         raise ValueError("keyword_groups must be a non-empty list of non-empty keyword lists")
+
+    default_year_end = datetime.date.today().year
+    spec["year_start"] = _coerce_year(spec.get("year_start", DEFAULT_YEAR_START), "year_start", DEFAULT_YEAR_START, path)
+    spec["year_end"] = _coerce_year(spec.get("year_end", default_year_end), "year_end", default_year_end, path)
 
     return spec
 
@@ -49,21 +94,32 @@ def build_job_rows(spec):
     combos = list(itertools.product(*spec["keyword_groups"]))
     num_keys = len(spec["keyword_groups"])
 
+    # languages/publication_types have no matching filter logic in pylitreview.py
+    # yet, so they're carried through as documentation only, not enforced.
+    languages = "; ".join(spec.get("languages", []))
+    publication_types = "; ".join(spec.get("publication_types", []))
+
     rows = []
     for library in spec["libraries"]:
-        for combo in combos:
-            row = {"Library": library}
-            for i, keyword in enumerate(combo, start=1):
-                row[f"Key{i}"] = keyword
-            row["YearStart"] = spec["year_start"]
-            row["YearEnd"] = spec["year_end"]
-            row["SearchWhere"] = spec["search_where"]
-            row["Done"] = ""
-            row["Url"] = ""
-            rows.append(row)
+        for search_where in spec["search_where"]:
+            for combo in combos:
+                row = {"Library": library}
+                for i, keyword in enumerate(combo, start=1):
+                    row[f"Key{i}"] = keyword
+                row["YearStart"] = spec["year_start"]
+                row["YearEnd"] = spec["year_end"]
+                row["SearchWhere"] = search_where
+                row["Languages"] = languages
+                row["PublicationTypes"] = publication_types
+                row["Done"] = ""
+                row["Url"] = ""
+                rows.append(row)
 
     key_columns = [f"Key{i}" for i in range(1, num_keys + 1)]
-    columns = ["Library"] + key_columns + ["YearStart", "YearEnd", "SearchWhere", "Done", "Url"]
+    columns = (
+        ["Library"] + key_columns
+        + ["YearStart", "YearEnd", "SearchWhere", "Languages", "PublicationTypes", "Done", "Url"]
+    )
     return pd.DataFrame(rows, columns=columns)
 
 
