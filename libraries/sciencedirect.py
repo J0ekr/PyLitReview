@@ -13,6 +13,36 @@ from .utils import print_debug, save_screenshot
 
 
 class ScienceDirectCrawler(LibraryCrawler):
+    """
+    Field notes from ScienceDirect's own advanced-search help page:
+
+    - `qs` ("Find articles with these terms") searches all parts of the
+      document, excluding references -- this is the genuine "search
+      everything" field, used for SearchWhere.Text/All.
+    - `tak` ("Title, abstract, or author-specified keywords") is the
+      closest thing to an Abstract-only search; ScienceDirect has no
+      separate abstract field, so SearchWhere.Abstract/TitleAbstract (and
+      anything else unmatched) fall back to `tak` rather than searching
+      title+abstract+keywords specifically.
+    - `title` is title-only.
+    - Boolean operators AND, OR, NOT (also `-` for NOT) must be uppercase;
+      default precedence without parentheses is NOT > AND > OR.
+    - Quotes group adjacent terms into a phrase, but punctuation inside a
+      phrase is ignored (`"heart-attack"` == `"heart attack"`), and
+      ScienceDirect auto-includes plurals and British/American spelling
+      variants -- there is no quote-only-breaks-wildcards tradeoff like
+      ACM/IEEE have, because...
+    - ...ScienceDirect has NO wildcard syntax at all. `*`/`?` aren't
+      documented operators; non-alphanumeric characters are described as
+      "ignored", so a keyword like `personali*` is not guaranteed to work
+      as a prefix match here the way it does on ACM/IEEE -- it relies
+      entirely on ScienceDirect's own automatic stemming/spelling-variant
+      matching instead.
+    - Proximity operators (NEAR-style) are not supported; ScienceDirect
+      uses semantic search instead of explicit proximity syntax.
+    - A fixed list of common English stop words (the, and, of, in, ...) is
+      never searchable, regardless of quoting.
+    """
 
     def build_search_url(self, infos):
         """
@@ -31,6 +61,8 @@ class ScienceDirectCrawler(LibraryCrawler):
             titleSearch = "title="
         elif infos["SearchWhere"] == SearchWhere.TitleAbstract:
             titleSearch = "tak="
+        elif infos["SearchWhere"] in (SearchWhere.Text, SearchWhere.All):
+            titleSearch = "qs="
 
         for i, keyword in enumerate(infos["Keyword"]):
             search += f"%22{keyword}%22"
