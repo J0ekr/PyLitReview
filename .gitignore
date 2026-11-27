@@ -3,6 +3,9 @@ jobs/
 screenshots/
 ./config.py
 
+search/*
+!search/search_template.json
+
 
 ##Python.gitignore
 # Byte-compiled / optimized / DLL files

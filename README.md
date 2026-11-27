@@ -8,6 +8,6 @@ Updated for Python 3.10 usage (Fixed deprecated selenium code and added enums & 
   + You might need to have undetected_chromedriver installed to do `import undetected_chromedriver as uc` in case you get blocked
 
 ## Getting Started
-* Copy `search_template.json` to e.g. `search.json` and describe your search (year range, libraries, search mode, keyword groups)
-* Generate the job CSV with `python PyLitReview_GenerateJobs.py search.json`
+* Copy `search/search_template.json` to e.g. `search/search.json` and describe your search (year range, libraries, search mode, keyword groups)
+* Generate the job CSV with `python PyLitReview_GenerateJobs.py search/search.json`
 * Run the crawling jobs using `PyLitReview_Crawler`
