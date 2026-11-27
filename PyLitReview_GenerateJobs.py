@@ -35,7 +35,8 @@ def _filter_supported(requested, valid, field_name, path):
 
 
 def _parse_date_bound(value, field_name, default_year, path):
-    """Returns (year, exact_date). `year` feeds the live query (IEEE/ACM/
+    """
+    Returns (year, exact_date). `year` feeds the live query (IEEE/ACM/
     ScienceDirect search URLs only accept a bare year); `exact_date` -- the
     original full date, if one was given -- is kept so a day-precise filter
     can be applied later against each entry's own date metadata, once bib

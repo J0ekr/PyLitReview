@@ -1,0 +1,263 @@
+import glob
+import math
+import os
+import random
+import time
+
+import numpy as np
+import tqdm
+from selenium.webdriver.common.by import By
+
+from .base import LibraryCrawler, SearchWhere
+from .utils import getElement, getFileNameOutput, isExactDate, print_debug, save_screenshot
+
+
+class IEEECrawler(LibraryCrawler):
+
+    def configure_chrome_options(self, options):
+        options.add_argument('headless')
+        options.add_argument("disable-gpu")
+
+    def _get_range_param(self, infos):
+        """
+        Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year range ('_Year'); if an exact DateStart/DateEnd is available, uses a day-precise range instead ('_Search Latest Date'). NOTE: per IEEE's own naming, 'Search Latest Date' appears to filter by when a record was added/indexed in Xplore, not the paper's own publication date -- verify this matches what you actually want before relying on it for the review.
+        """
+        dateStart = infos.get("DateStart")
+        dateEnd = infos.get("DateEnd")
+        if isExactDate(dateStart) and isExactDate(dateEnd):
+            start = dateStart.replace("-", "")
+            end = dateEnd.replace("-", "")
+            return f'{start}_{end}_Search%20Latest%20Date'
+        return f'{infos["YearStart"]}_{infos["YearEnd"]}_Year'
+
+    def build_search_url(self, infos):
+        """
+        Get the URL for the IEEE search
+
+        Attributes
+        ----------
+        infos : dict
+            The information about the search
+
+        Returns
+        -------
+        str
+            The URL for the search
+        """
+        concatentation="AND"
+        URL = ""
+        search = ""
+
+        titAbsDict = {SearchWhere.Title: "Document%20Title", SearchWhere.Abstract: "Abstract"}
+        key = ""
+        if (infos["SearchWhere"] == SearchWhere.TitleAbstract):
+            lstWhere = [SearchWhere.Title, SearchWhere.Abstract]
+            key = '('
+            for i, keyword in enumerate(infos["Keyword"]):
+
+                key = key + '('
+                for j, w in enumerate(lstWhere):
+                    key = f'{key}"{titAbsDict[w]}":"{keyword}"'
+                    if (len(lstWhere) - j > 1):
+                        key = key + ' OR '
+                key = key + ')'
+                if (len(infos["Keyword"]) - i > 1):
+                    key = key + ' AND '
+            key = key + ')'
+        elif infos["SearchWhere"] == SearchWhere.Text:# | _:
+            for i, keyword in enumerate(infos["Keyword"]):
+                key += f"%22{keyword}%22"
+                if (i < len(infos["Keyword"])-1):
+                    key += f"+{concatentation}+"
+        else:
+            key += "("
+            for i, keyword in enumerate(infos["Keyword"]):
+                key += f'"{titAbsDict[searchWhere]}":"{keyword}"'
+                if (i < len(infos["Keyword"])-1):
+                    key += "+AND+"
+                else:
+                    key += ")"
+        search = key.replace("\"","%22").replace(" ","%20")
+
+        # The url must end with the page number so we can attach the page number later
+        url = f"https://ieeexplore.ieee.org/search/searchresult.jsp?action=search&matchBoolean=true"
+        url = url + f"&queryText={search}&highlight=true&returnFacets=ALL"
+        url = url + f'&returnType=SEARCH&matchPubs=true&ranges={self._get_range_param(infos)}'
+        url = url + f"&rowsPerPage=50&pageNumber="
+        return url
+
+    def _load_bib(self, toOpen, driver, output_folder_bib):
+        """
+        Load the IEEE bib file
+
+        Attributes
+        ----------
+        toOpen : str
+            The URL to open
+        driver : selenium.webdriver
+            The selenium driver
+        output_folder_bib : str
+            The output folder for the bib file
+
+        Returns
+        -------
+        bool
+            True if the bib file was loaded
+        str
+            The path to the downloaded bib file Empy if the file was not downloaded
+        """
+        driver.get(toOpen)
+
+        time.sleep(random.uniform(5,20))
+
+        #Click SELECT ALL to export all papers
+        found = False
+        for e in driver.find_elements(by=By.CLASS_NAME, value="results-actions-selectall"):
+            if e.text == 'Select All on Page':
+                found = True
+                e.click()
+        if not found:
+            print_debug("Warning: element not found 'Select All on Page'", 2)
+            return False, ""
+        time.sleep(5)
+
+        # Find EXPORT and open the overlay
+        found = False
+        for e in driver.find_elements(by=By.CLASS_NAME, value="xpl-toggle-btn"):
+            if e.text == "Export":
+                found = True
+                e.click()
+                break
+        if not found:
+            print_debug("Warning: element not found 'Select All on Page'", 2)
+            return False, ""
+        time.sleep(random.uniform(2,7))
+
+        # Press "Cistion" in the Overlay
+        elementOverlay = driver.find_elements(by=By.CLASS_NAME, value="modal-content")
+        if (len(elementOverlay) != 1):
+            print_debug("Warning: element not found Citation Overlay", 2)
+            return False, ""
+        else:
+            elementOverlay = elementOverlay[0]
+
+        found = False
+        for e in elementOverlay.find_elements(by=By.CLASS_NAME, value="nav-item"):
+            if e.text == "Citations":
+                found = True
+                e.click()
+                break
+        if not found:
+            print_debug("Warning: element not found 'Citations'", 2)
+            return False, ""
+        time.sleep(random.uniform(2,5))
+
+        found = False
+        for e in elementOverlay.find_elements(by=By.TAG_NAME, value="label"):
+            if e.get_attribute("for") == "download-bibtex":
+                found = True
+
+                elementRadio = e.find_elements(by=By.TAG_NAME, value="input")
+                if len(elementRadio) != 1:
+                    print_debug("Warning: element not found Dowload Bibtex", 2)
+                    return False, ""
+                else:
+                    elementRadio = elementRadio[0]
+                    elementRadio.click()
+                break
+        if not found:
+            print_debug("Warning: element not found 'BibTeX'", 2)
+            return False, ""
+        time.sleep(random.uniform(2,3))
+
+        found = False
+        for e in elementOverlay.find_elements(by=By.TAG_NAME, value="label"):
+            if e.get_attribute("for") == "citation-abstract":
+                found = True
+
+                elementRadio = e.find_elements(by=By.TAG_NAME, value="input")
+                if len(elementRadio) != 1:
+                    print_debug("Warning: element not found Citation Format", 2)
+                    return False, ""
+                else:
+                    elementRadio = elementRadio[0]
+                    elementRadio.click()
+                break
+        if not found:
+            print_debug("Warning: element not found 'Citation and Abstract'", 2)
+            return False, ""
+        time.sleep(random.uniform(2,3))
+
+        # Press Downloadbutton
+        found = False
+        for e in elementOverlay.find_elements(by=By.TAG_NAME, value="button"):
+            if e.text == "Download":
+                found = True
+                e.click()
+                break
+        if not found:
+            print_debug("Warning: element not found 'Download'", 2)
+            return False, ""
+        time.sleep(random.uniform(3,7))
+
+        lstFiles = glob.glob(f'{output_folder_bib}/IEEE Xplore Citation BibTeX Download*.bib')
+        if len(lstFiles) != 1:
+            print_debug("Error: Too many IEEE Explore files in the Download folder, remove old ones before proceeding.", 1)
+            return False, ""
+
+        pathToDownloadedFile = lstFiles[0]
+
+        return True, pathToDownloadedFile
+
+    def save_results(self, driver, infos, output_folder_bib):
+        ieee_maxpage = math.inf
+
+        print_debug(f'Search for: {infos["Keyword"]}', 1)
+
+        url = self.build_search_url(infos)
+
+        print_debug(url)
+
+        driver.get(url)
+        time.sleep(7)
+
+        save_screenshot(driver, infos)
+
+        searchResultCount = -1
+        successElement, element = getElement(driver, by=By.CLASS_NAME, value="Dashboard-header", number=0)
+        if (successElement):
+            successElement, element = getElement(element, by=By.TAG_NAME, value="span", number=0)
+            if (successElement):
+                if (element.text == "No results found"):
+                    searchResultCount = 0
+                else:
+                    successElement, element = getElement(element, by=By.TAG_NAME, value="span", number=1)
+                    if successElement:
+                        searchResultCount = int(element.text)
+                    else:
+                        return False, url, searchResultCount
+            else:
+                return False, url, searchResultCount
+        else:
+            return False, url, searchResultCount
+
+        if searchResultCount == 0:
+            return True, url, searchResultCount
+
+        r = int(np.min([math.ceil(searchResultCount / 50), ieee_maxpage]))
+
+        return True, url, searchResultCount
+
+        for i in tqdm.tqdm(range(r), desc="pages"):
+            toOpen = url + str(i+1)
+
+            success, pathToDownloadedFile = self._load_bib(toOpen, driver, output_folder_bib)
+
+            if success:
+                os.rename(pathToDownloadedFile, getFileNameOutput(infos, output_folder_bib, i))
+            else:
+                return False, url, searchResultCount
+
+            time.sleep(2)
+
+        return True, url, searchResultCount
