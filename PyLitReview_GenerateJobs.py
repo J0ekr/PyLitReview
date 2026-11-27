@@ -14,6 +14,14 @@ import pandas as pd
 VALID_LIBRARIES = {"IEEE", "ACM", "ScienceDirect"}
 VALID_SEARCH_WHERE = {"Title", "Abstract", "TitleAbstract", "Text", "All"}
 
+# (library, search_where) combos that are valid individually but have no
+# crawling logic for that pair and would raise at crawl time (e.g. ACM's
+# quick/Text search raises NotImplementedError) -- skipped per-row with a
+# warning instead of generating a job guaranteed to crash the whole batch.
+UNSUPPORTED_LIBRARY_SEARCH_WHERE = {("ACM", "Text")}
+
+WILDCARD_CHARS = set("*?")
+
 DEFAULT_YEAR_START = 1900
 
 
@@ -66,6 +74,28 @@ def _parse_date_bound(value, field_name, default_year, path):
     return default_year, None
 
 
+def _warn_library_limitations(spec, path):
+    """Flag known per-library query-syntax gaps (see libraries/*.py docstrings) that a bare pandas/CSV job row can't otherwise surface before the live crawl runs."""
+    if "ScienceDirect" in spec["libraries"]:
+        wildcard_keywords = sorted(
+            {kw for group in spec["keyword_groups"] for kw in group if WILDCARD_CHARS & set(kw)}
+        )
+        if wildcard_keywords:
+            _warn(
+                f"ScienceDirect has no wildcard (*/?) syntax -- non-alphanumeric characters are simply "
+                f"ignored there, so these keyword_groups terms won't prefix-match the way they do on "
+                f"ACM/IEEE: {wildcard_keywords} in {path}"
+            )
+
+    if "IEEE" in spec.get("libraries", []) and (spec.get("date_start") or spec.get("date_end")):
+        _warn(
+            "IEEE's day-precise date filtering is NOT publication date -- it's confirmed to be "
+            "\"Date Added to IEEE Xplore\" (index/add date). A full date was given, so IEEE rows will use "
+            "that day-precise index-date range; give IEEE a bare year instead if you want publication-date "
+            f"filtering in {path}"
+        )
+
+
 def load_search_spec(path):
     with open(path, encoding="utf-8") as f:
         spec = json.load(f)
@@ -98,6 +128,8 @@ def load_search_spec(path):
         spec.get("year_end", default_year_end), "year_end", default_year_end, path
     )
 
+    _warn_library_limitations(spec, path)
+
     return spec
 
 
@@ -118,6 +150,13 @@ def build_job_rows(spec):
     rows = []
     for library in spec["libraries"]:
         for search_where in spec["search_where"]:
+            if (library, search_where) in UNSUPPORTED_LIBRARY_SEARCH_WHERE:
+                _warn(
+                    f"{library} has no crawling logic for search_where {search_where!r} (would raise at "
+                    "crawl time) -- skipping this combo"
+                )
+                continue
+
             for combo in combos:
                 row = {"Library": library}
                 for i, keyword in enumerate(combo, start=1):
@@ -132,6 +171,9 @@ def build_job_rows(spec):
                 row["Done"] = ""
                 row["Url"] = ""
                 rows.append(row)
+
+    if not rows:
+        raise ValueError("No (library, search_where) combo left to crawl after skipping unsupported ones")
 
     key_columns = [f"Key{i}" for i in range(1, num_keys + 1)]
     columns = (
