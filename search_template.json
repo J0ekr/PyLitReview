@@ -1,0 +1,13 @@
+{
+  "version": "0.1",
+  "created": "2026-11-27",
+  "author": "Sven Mayer <sven.mayer@tu-dortmund.de>",
+  "year_start": 2021,
+  "year_end": 2026,
+  "libraries": ["IEEE", "ACM"],
+  "search_where": "TitleAbstract",
+  "keyword_groups": [
+    ["Your", "Key", "Words"],
+    ["Your", "Key", "Words"]
+  ]
+}
