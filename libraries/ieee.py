@@ -29,8 +29,8 @@ class IEEECrawler(LibraryCrawler):
     # No confirmed tag exists for "Keywords" -- it's dropped from the OR-group.
     FIELD_CODES = {"Title": "Document%20Title", "Abstract": "Abstract"}
 
-    def configure_chrome_options(self, options):
-        options.add_argument('headless')
+    def configure_chrome_options(self, options, headless=True):
+        super().configure_chrome_options(options, headless)
         options.add_argument("disable-gpu")
 
     def _get_range_param(self, infos):

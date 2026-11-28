@@ -38,7 +38,7 @@ def fill_job_urls(file_job):
     df_job.to_csv(file_job, index=False)
 
 
-def run_job(file_job, output_folder_bib):
+def run_job(file_job, output_folder_bib, headless=True):
     df_job = pd.read_csv(file_job)
     df_job.Done = df_job.Done.fillna("")
     df_job.Url = df_job.Url.fillna("")
@@ -62,7 +62,7 @@ def run_job(file_job, output_folder_bib):
         infos = row.to_dict()
         infos["Keyword"] = [infos[k] for k in infos if k.startswith("Key")]
 
-        success, url, search_result_count = pylitreview.crawl(infos, output_folder_bib)
+        success, url, search_result_count = pylitreview.crawl(infos, output_folder_bib, headless=headless)
         df_job.loc[i, "Url"] = url
         if success:
             df_job.loc[i, "Done"] = True
@@ -80,6 +80,13 @@ def main():
     parser.add_argument(
         "--output-folder-bib", default="./files/", help="Folder to download .bib files into (default: ./files/)"
     )
+    parser.add_argument(
+        "--headless",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Run Chrome headless (default: on; pass --no-headless to watch it run). Scopus always runs "
+        "visibly regardless of this flag, since its export flow needs a real, interactive sign-in.",
+    )
     args = parser.parse_args()
 
     job_files = glob.glob(f"{args.jobs_dir}/*.csv")
@@ -88,7 +95,7 @@ def main():
         fill_job_urls(file_job)
 
     for file_job in tqdm.tqdm(job_files, desc="Jobs"):
-        run_job(file_job, args.output_folder_bib)
+        run_job(file_job, args.output_folder_bib, headless=args.headless)
 
 
 if __name__ == "__main__":

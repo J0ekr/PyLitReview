@@ -43,8 +43,8 @@ class ACMCrawler(LibraryCrawler):
     # Canonical SearchWhere field name -> ACM's own field1/advanced-search field code.
     FIELD_CODES = {"Title": "Title", "Abstract": "Abstract", "Keywords": "Keyword"}
 
-    def configure_chrome_options(self, options):
-        # 'headless' temporarily disabled so the crawl can be watched live.
+    def configure_chrome_options(self, options, headless=True):
+        super().configure_chrome_options(options, headless)
         options.add_argument("disable-gpu")
 
     def _is_wildcard(self, keyword):
@@ -251,28 +251,43 @@ class ACMCrawler(LibraryCrawler):
         for i in tqdm.tqdm(range(r), desc="pages"):
             toOpen = url + str(i)
 
+            # Captured before _load_bib triggers the download, so every file it
+            # produces is guaranteed to land after this point in time. Matching
+            # by name alone isn't reliable: a multi-entry export downloads as
+            # the fixed name 'acm.bib', a single-entry export as 'acm_<id>.bib'
+            # where <id> isn't guaranteed to contain a dot (e.g. 'acm_3816419.bib'),
+            # and both name shapes collide with this crawler's own renamed output
+            # files already sitting in the same folder from earlier rows (also
+            # 'acm_...bib'). Filtering by mtime instead of name sidesteps all of
+            # that -- only files written during *this* download can match.
+            download_started_at = time.time() - 2
+
             success, count = self._load_bib(toOpen, driver)
             if success and (count > 0):
                 time.sleep(1)
-                #try:
                 tmpFile = ""
+                deadline = time.time() + 60
                 while True:
-                    # If more than one bib element is in the file
-                    if os.path.isfile(f'{output_folder_bib}acm.bib'):
-                        tmpFile = f'{output_folder_bib}acm.bib'
+                    freshFiles = [
+                        f for f in glob.glob(f'{output_folder_bib}/acm*.bib')
+                        if os.path.getmtime(f) >= download_started_at
+                    ]
+                    if (len(freshFiles) == 1):
+                        tmpFile = freshFiles[0]
+                        break
+                    elif (len(freshFiles) > 1):
+                        print_debug(f'Error: More than one ACM file downloaded at once in {output_folder_bib}', 0)
                         break
 
-                    # IF only one element is in the file
-                    filesAvailable = glob.glob(f'{output_folder_bib}/acm_*.*.bib')
-                    if (len(filesAvailable) == 1):
-                        tmpFile = filesAvailable[0]
-                        break
-                    elif (len(filesAvailable) > 2):
-                        print_debug(f'Error: Too many ACM files in {output_folder_bib}', 0)
+                    if time.time() > deadline:
+                        print_debug(f'Error: ACM bib file did not appear in {output_folder_bib} in time', 0)
                         break
 
                     time.sleep(1)
                     print_debug(f'Wait for file ACM bib file.', 2)
+
+                if not tmpFile:
+                    return False, url, searchResultCount
                 os.rename(tmpFile, getFileNameOutput(infos, output_folder_bib, i))
             else:
                 return False, url, searchResultCount

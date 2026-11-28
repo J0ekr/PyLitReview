@@ -56,5 +56,11 @@ class LibraryCrawler(ABC):
         Run the search in `driver`, download the matching .bib file(s) into output_folder_bib, and return (success, url, search_result_count).
         """
 
-    def configure_chrome_options(self, options):
-        """Add any library-specific Chrome options. No-op by default."""
+    def configure_chrome_options(self, options, headless=True):
+        """
+        Add any library-specific Chrome options. Headless by default; a
+        subclass overrides to add its own extra options, or to force
+        non-headless regardless of `headless` (e.g. Scopus's sign-in flow).
+        """
+        if headless:
+            options.add_argument('headless')

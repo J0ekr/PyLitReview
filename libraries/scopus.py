@@ -64,11 +64,12 @@ class ScopusCrawler(LibraryCrawler):
     # Canonical SearchWhere field name -> Scopus field code.
     FIELD_CODES = {"Title": "TITLE", "Abstract": "ABS", "Keywords": "KEY"}
 
-    def configure_chrome_options(self, options):
-        # Deliberately NOT headless -- Scopus's export flow needs a real,
-        # interactive sign-in (see the class docstring), which a person must
-        # do by hand in a visible window. --user-data-dir makes that sign-in
-        # persist across runs instead of starting logged out every time.
+    def configure_chrome_options(self, options, headless=True):
+        # Deliberately NOT headless, regardless of the `headless` flag --
+        # Scopus's export flow needs a real, interactive sign-in (see the
+        # class docstring), which a person must do by hand in a visible
+        # window. --user-data-dir makes that sign-in persist across runs
+        # instead of starting logged out every time.
         os.makedirs(PROFILE_DIR, exist_ok=True)
         options.add_argument(f"--user-data-dir={PROFILE_DIR}")
 
