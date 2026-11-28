@@ -49,8 +49,8 @@ def run_job(file_job, output_folder_bib, headless=True):
     key_columns = sorted(
         (c for c in df_job.columns if c.startswith("Key")), key=lambda c: int(c[len("Key"):])
     )
-    sort_columns = ["Done", "Library", *key_columns, "YearStart", "YearEnd", "SearchWhere"]
-    ascending = [False] + [True] * (len(sort_columns) - 1)
+    sort_columns = ["Library", *key_columns, "YearStart", "YearEnd", "SearchWhere"]
+    ascending = [True] * len(sort_columns)
     df_job = df_job.sort_values(sort_columns, ascending=ascending)
     df_job.Library = df_job.Library.map(MAP_LIBRARY)
     df_job.SearchWhere = df_job.SearchWhere.apply(parse_search_where)
