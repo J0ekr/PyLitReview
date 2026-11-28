@@ -36,6 +36,7 @@ class IEEECrawler(LibraryCrawler):
     def _get_range_param(self, infos):
         """
         Build IEEE Xplore's 'ranges' query param. Defaults to a publication-year range ('_Year'); if an exact DateStart/DateEnd is available, uses a day-precise range instead ('_Search Latest Date'). Per IEEE's own advanced-search form, that day-precise option is explicitly labeled "Date Added to IEEE Xplore", a separate, mutually exclusive radio button from "Publication Year" -- so this day-precise range filters by index/add date, not the paper's own publication date, and IEEE has no day- or month-precise publication-date filter at all.
+        Returns None (omit the 'ranges' param entirely) when no year was requested at all.
         """
         dateStart = infos.get("DateStart")
         dateEnd = infos.get("DateEnd")
@@ -43,7 +44,9 @@ class IEEECrawler(LibraryCrawler):
             start = dateStart.replace("-", "")
             end = dateEnd.replace("-", "")
             return f'{start}_{end}_Search%20Latest%20Date'
-        return f'{infos["YearStart"]}_{infos["YearEnd"]}_Year'
+        if infos.get("YearStart") and infos.get("YearEnd"):
+            return f'{infos["YearStart"]}_{infos["YearEnd"]}_Year'
+        return None
 
     def build_search_url(self, infos):
         """
@@ -90,7 +93,10 @@ class IEEECrawler(LibraryCrawler):
         # The url must end with the page number so we can attach the page number later
         url = f"https://ieeexplore.ieee.org/search/searchresult.jsp?action=search&matchBoolean=true"
         url = url + f"&queryText={search}&highlight=true&returnFacets=ALL"
-        url = url + f'&returnType=SEARCH&matchPubs=true&ranges={self._get_range_param(infos)}'
+        url = url + f'&returnType=SEARCH&matchPubs=true'
+        range_param = self._get_range_param(infos)
+        if range_param is not None:
+            url = url + f'&ranges={range_param}'
         url = url + f"&rowsPerPage=50&pageNumber="
         return url
 

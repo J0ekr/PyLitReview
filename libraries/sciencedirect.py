@@ -70,7 +70,11 @@ class ScienceDirectCrawler(LibraryCrawler):
             if (i < len(infos["Keyword"])-1):
                 search += f"%20{concatentation}%20"
 
-        url = f'https://www.sciencedirect.com/search?date={infos["YearStart"]}-{infos["YearEnd"]}&'
+        # `date=` is a single combined range -- only include it when both
+        # bounds are actually present; an unconfirmed one-sided form (e.g.
+        # "date=2021-") is not risked here, so a lone bound is dropped too.
+        date_param = f'date={infos["YearStart"]}-{infos["YearEnd"]}&' if (infos.get("YearStart") and infos.get("YearEnd")) else ""
+        url = f'https://www.sciencedirect.com/search?{date_param}'
         url = url+ f'{titleSearch}{search}&show=50&offset='
         return url
 

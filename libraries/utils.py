@@ -65,6 +65,13 @@ def search_where_label(search_where):
     return "+".join(sorted(search_where)) if search_where else "all"
 
 
+def year_range_label(year_start, year_end):
+    """Render a YearStart/YearEnd pair as a filename-safe label; blank (no year requested) means 'all years'."""
+    if not year_start and not year_end:
+        return "all-years"
+    return f"{year_start}-{year_end}"
+
+
 def getFileNameOutput(infos, outputFolderBib, pagenr):
     """
     Get the output file name for the bib file
@@ -80,7 +87,8 @@ def getFileNameOutput(infos, outputFolderBib, pagenr):
     library = str(infos["Library"]).split(".")[-1].lower()
     name = ("--".join(infos["Keyword"])).replace(" ","-")
     searchWhere = search_where_label(infos["SearchWhere"])
-    return f'{outputFolderBib}{library}_{name}_{searchWhere}_page{pagenr}_{infos["YearStart"]}-{infos["YearEnd"]}.bib'
+    yearRange = year_range_label(infos["YearStart"], infos["YearEnd"])
+    return f'{outputFolderBib}{library}_{name}_{searchWhere}_page{pagenr}_{yearRange}.bib'
 
 
 def sanitize_bibtex_keys(path):

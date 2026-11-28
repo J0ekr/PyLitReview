@@ -88,7 +88,16 @@ class ScopusCrawler(LibraryCrawler):
             return "(" + " OR ".join(f'{self.FIELD_CODES[f]}({term})' for f in fields) + ")"
 
         terms = " AND ".join(group(keyword) for keyword in infos["Keyword"])
-        return f'{terms} AND PUBYEAR AFT {infos["YearStart"]} AND PUBYEAR BEF {infos["YearEnd"]}'
+
+        # Blank YearStart/YearEnd (no year requested at all) omits PUBYEAR
+        # entirely rather than defaulting it -- each bound is independent here.
+        year_clauses = []
+        if infos.get("YearStart"):
+            year_clauses.append(f'PUBYEAR AFT {infos["YearStart"]}')
+        if infos.get("YearEnd"):
+            year_clauses.append(f'PUBYEAR BEF {infos["YearEnd"]}')
+
+        return " AND ".join([terms, *year_clauses])
 
     def build_search_url(self, infos):
         # NOT a navigable URL -- Scopus assigns an opaque searchId server-side

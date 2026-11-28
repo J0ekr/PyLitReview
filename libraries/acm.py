@@ -54,17 +54,20 @@ class ACMCrawler(LibraryCrawler):
     def _get_year_range_params(self, infos):
         """
         Build the AfterYear/BeforeYear (and, when an exact DateStart/DateEnd is available, AfterMonth/BeforeMonth) query params for ACM's advanced search.
+        A blank YearStart/YearEnd (no year requested at all) omits that side's params entirely rather than defaulting it.
         """
         params = ""
-        afterMonth = monthFromDate(infos.get("DateStart"))
-        if afterMonth is not None:
-            params += f'&AfterMonth={afterMonth}'
-        params += f'&AfterYear={infos["YearStart"]}'
+        if infos.get("YearStart"):
+            afterMonth = monthFromDate(infos.get("DateStart"))
+            if afterMonth is not None:
+                params += f'&AfterMonth={afterMonth}'
+            params += f'&AfterYear={infos["YearStart"]}'
 
-        beforeMonth = monthFromDate(infos.get("DateEnd"))
-        if beforeMonth is not None:
-            params += f'&BeforeMonth={beforeMonth}'
-        params += f'&BeforeYear={infos["YearEnd"]}'
+        if infos.get("YearEnd"):
+            beforeMonth = monthFromDate(infos.get("DateEnd"))
+            if beforeMonth is not None:
+                params += f'&BeforeMonth={beforeMonth}'
+            params += f'&BeforeYear={infos["YearEnd"]}'
 
         return params
 
@@ -103,21 +106,25 @@ class ACMCrawler(LibraryCrawler):
         # Each keyword may match in any one of `fields` (OR), but every
         # keyword must still be present somewhere (AND across keywords) --
         # e.g. for two keywords and fields=[Title, Abstract]:
-        # [Title:"kw1" OR Abstract:"kw1"]+AND+[Title:"kw2" OR Abstract:"kw2"]
+        # [Title:("kw1") OR Abstract:("kw1")]+AND+[Title:("kw2") OR Abstract:("kw2")]
+        # The Field:(term) parens (confirmed from ACM's own advanced-search UI
+        # output) wrap just the term; the outer [...] grouping per keyword is
+        # this crawler's own addition for AND/OR precedence across keywords,
+        # unconfirmed against ACM's own UI for the multi-keyword case.
         key = ''
         for i, keyword in enumerate(infos["Keyword"]):
             key = key + '['
             for j, field in enumerate(fields):
                 term = keyword.replace(" ", "+")
                 term = term if self._is_wildcard(keyword) else f'"{term}"'
-                key = f'{key}{self.FIELD_CODES[field]}:{term}'
+                key = f'{key}{self.FIELD_CODES[field]}:({term})'
                 if (len(fields) - j > 1):
                     key = key + '+OR+'
             key = key + ']'
             if (len(infos["Keyword"]) - i > 1):
                 key = key + '+AND+'
 
-        titleSearch = key.replace(":","%3A").replace("[","%28").replace("]","%29")
+        titleSearch = key.replace(":","%3A").replace("[","%28").replace("]","%29").replace("\"","%22").replace("(","%28").replace(")","%29")
 
         url = f'https://dl.acm.org/action/doSearch?fillQuickSearch=false&target=advanced&expand=dl&pageSize=50'
         url += self._get_year_range_params(infos)

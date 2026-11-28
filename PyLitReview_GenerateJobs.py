@@ -66,11 +66,24 @@ def _parse_date_bound(value, field_name, default_year, path):
     original full date, if one was given -- is kept so a day-precise filter
     can be applied later against each entry's own date metadata, once bib
     files have been downloaded and merged.
+
+    A whole year of 0 or less (e.g. a `year_start` of "0" meaning "no real
+    lower bound") is normalized to `default_year` instead of being sent to a
+    library's search URL literally -- IEEE/ACM/Scopus's date-range params
+    expect a plausible real year, not a sentinel like 0.
     """
     try:
-        return int(value), None
+        year = int(value)
     except (TypeError, ValueError):
         pass
+    else:
+        if year <= 0:
+            _warn(
+                f"'{field_name}' is {value!r} in {path} -- treated as \"no real bound\" and normalized "
+                f"to {default_year} for the live query (library search URLs need a plausible year, not {value!r})"
+            )
+            return default_year, None
+        return year, None
 
     try:
         parsed = datetime.date.fromisoformat(str(value))
@@ -143,6 +156,17 @@ def _warn_library_limitations(spec, path):
             f"approximated via 'tak', which also includes Title even if it wasn't requested, in {path}"
         )
 
+    if spec.get("publication_types"):
+        _warn(
+            f"'publication_types' ({spec['publication_types']}) is not enforced by any crawler yet -- it's "
+            "carried into the job CSV as documentation only, so every row searches across all publication "
+            "types regardless of this setting. ACM has confirmed facets (ConceptID=118222 Proceedings / "
+            "118230 Journals, single-valued -- can't request both in one query; ContentItemType=research-"
+            "article filters by content type instead, excluding semi-archival content like abstracts/posters/"
+            "tutorials, but it's unconfirmed whether that also covers full conference papers) -- which axis "
+            f"to use is still an open decision, deferred for now, in {path}"
+        )
+
 
 def load_search_spec(path):
     with open(path, encoding="utf-8") as f:
@@ -168,6 +192,9 @@ def load_search_spec(path):
     if not spec["keyword_groups"] or any(not group for group in spec["keyword_groups"]):
         raise ValueError("keyword_groups must be a non-empty list of non-empty keyword lists")
 
+    year_start_given = "year_start" in spec
+    year_end_given = "year_end" in spec
+
     default_year_end = datetime.date.today().year
     spec["year_start"], spec["date_start"] = _parse_date_bound(
         spec.get("year_start", DEFAULT_YEAR_START), "year_start", DEFAULT_YEAR_START, path
@@ -175,6 +202,21 @@ def load_search_spec(path):
     spec["year_end"], spec["date_end"] = _parse_date_bound(
         spec.get("year_end", default_year_end), "year_end", default_year_end, path
     )
+
+    # Track whether a bound was actually requested, separately from its resolved
+    # value -- if neither was given, no year restriction should reach the live
+    # query at all (not even "1900-<this year>"); build_job_rows uses this to
+    # leave YearStart/YearEnd blank in that case instead of writing the defaults.
+    spec["year_start_given"] = year_start_given
+    spec["year_end_given"] = year_end_given
+
+    if year_start_given or year_end_given:
+        _warn(
+            f"Year range limited to {spec['year_start']}-{spec['year_end']} for the live query -- double-check "
+            "this is the range you intended. IEEE/ACM/ScienceDirect/Scopus all only filter by whole publication "
+            "year here (no month/day precision), regardless of whether year_start/year_end was given as a bare "
+            f"year or a full date in {path}"
+        )
 
     _warn_library_limitations(spec, path)
 
@@ -190,11 +232,33 @@ def build_job_rows(spec):
 
     # languages/publication_types have no matching filter logic in pylitreview.py
     # yet, so they're carried through as documentation only, not enforced.
+    #
+    # TODO (publication_types, revisit later): confirmed from ACM's own advanced-search
+    # UI that `&ConceptID=118222` filters to Proceedings and `&ConceptID=118230` to
+    # Journals -- but it's a single-valued facet (repeating the param is AND, not OR,
+    # and an item can't be in both), so there's no one-query way to request both
+    # "Conference Paper" and "Journal Article" together. Also, Proceedings still
+    # includes semi-archival content (abstracts/posters/tutorials/panels), so source
+    # type (Proceedings vs Journal) may not even be the right axis -- ACM's
+    # `&ContentItemType=research-article` facet filters by content type instead
+    # (excludes that semi-archival content regardless of venue) and might be a better
+    # fit for "real research contributions only", but it's unconfirmed whether it also
+    # covers full conference papers or only journal-style articles. Unresolved; not
+    # implemented for ACM or any other library yet.
     languages = "; ".join(spec.get("languages", []))
     publication_types = "; ".join(spec.get("publication_types", []))
     date_start = spec.get("date_start") or ""
     date_end = spec.get("date_end") or ""
     search_where = ";".join(spec["search_where"])
+
+    # Only carry a resolved year bound into the rows if the user actually asked
+    # for at least one; otherwise leave both blank so no library applies a year
+    # restriction at all (rather than silently restricting to "1900-<this
+    # year>"). If only one side was given, the other still falls back to its
+    # resolved default (e.g. "after 2021" implicitly means "...through now").
+    year_restricted = spec.get("year_start_given") or spec.get("year_end_given")
+    year_start = spec["year_start"] if year_restricted else ""
+    year_end = spec["year_end"] if year_restricted else ""
 
     rows = []
     for library in spec["libraries"]:
@@ -202,8 +266,8 @@ def build_job_rows(spec):
             row = {"Library": library}
             for i, keyword in enumerate(combo, start=1):
                 row[f"Key{i}"] = keyword
-            row["YearStart"] = spec["year_start"]
-            row["YearEnd"] = spec["year_end"]
+            row["YearStart"] = year_start
+            row["YearEnd"] = year_end
             row["DateStart"] = date_start
             row["DateEnd"] = date_end
             row["SearchWhere"] = search_where

@@ -23,6 +23,8 @@ def fill_job_urls(file_job):
     df_job.Done = df_job.Done.fillna("")
     df_job.Url = df_job.Url.fillna("")
     df_job.SearchWhere = df_job.SearchWhere.fillna("")
+    df_job.YearStart = df_job.YearStart.fillna("")
+    df_job.YearEnd = df_job.YearEnd.fillna("")
     df_job.Library = df_job.Library.map(MAP_LIBRARY)
     df_job.SearchWhere = df_job.SearchWhere.apply(parse_search_where)
 
@@ -41,6 +43,8 @@ def run_job(file_job, output_folder_bib):
     df_job.Done = df_job.Done.fillna("")
     df_job.Url = df_job.Url.fillna("")
     df_job.SearchWhere = df_job.SearchWhere.fillna("")
+    df_job.YearStart = df_job.YearStart.fillna("")
+    df_job.YearEnd = df_job.YearEnd.fillna("")
 
     key_columns = sorted(
         (c for c in df_job.columns if c.startswith("Key")), key=lambda c: int(c[len("Key"):])
