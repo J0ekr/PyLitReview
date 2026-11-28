@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import re
 import sys
 
 sys.path.insert(0, './pybtex/')
@@ -8,7 +9,6 @@ from pybtex.database import parse_file
 from pybtex.database import BibliographyData, Entry
 
 import unidecode
-import argparse
 import csv
 import html
 
@@ -19,9 +19,9 @@ def mergeEntry(original, novo):
     global mergedCont
     merged = False
 
-    yearOut = int(str(original.fields['year']))
-    year2 = int(str(novo.fields['year']))
-    if (year2<yearOut):
+    yearOut = getEntryYearStr(original)
+    year2 = getEntryYearStr(novo)
+    if (year2 != '' and yearOut != '' and year2 < yearOut):
         original.fields['year'] = novo.fields['year']
         merged = True
 
@@ -51,7 +51,10 @@ def mergeEntry(original, novo):
 def getEntryDOIStr(entry):
     doi = ''
     if 'doi' in entry.fields:
-        doi = str(entry.fields['doi']).replace('https://doi.org/', '')
+        doi = str(entry.fields['doi']).strip()
+        doi = re.sub(r'^https?://(dx\.)?doi\.org/', '', doi, flags=re.IGNORECASE)
+        doi = re.sub(r'^doi:\s*', '', doi, flags=re.IGNORECASE)
+        doi = doi.lower()
     return doi
 
 def getEntryAuthorStr(entry):
@@ -63,7 +66,10 @@ def getEntryAuthorStr(entry):
 def getEntryYearStr(entry):
     year = ''
     if 'year' in entry.fields:
-        year = int(str(entry.fields['year']))
+        try:
+            year = int(str(entry.fields['year']))
+        except (ValueError, TypeError):
+            return ''
         if year == 0:
             year = ''
     return year
@@ -126,10 +132,17 @@ def run(folderPath, fileList, fileNameOut, logProcess):
 
     bibDataOut = BibliographyData()
 
+    # Incremental dedup lookup indexes, maintained alongside bibDataOut.entries
+    # so each new entry only has to look itself up instead of scanning every
+    # entry accepted so far (which was O(n^2) in the total entry count).
+    doiIndex = {}
+    titleIndex = {}
+
     total = 0
-    mergedCont = 0 
+    mergedCont = 0
     withoutAuthor = 0
-    withoutYear = 0 
+    withoutYear = 0
+    withoutTitle = 0
     withoutJornal = 0
     duplicates = 0
 
@@ -169,6 +182,12 @@ def run(folderPath, fileList, fileNameOut, logProcess):
                     #cause;source;key;doi;author;year;title;publish
                     csvRemoved.writerow(['no journal', bibFileName, entry.key, doi, author, year, title, publish])
 
+            elif title == '':
+                withoutTitle = withoutTitle + 1
+                if logProcess:
+                    #cause;source;key;doi;author;year;title;publish
+                    csvRemoved.writerow(['no title', bibFileName, entry.key, doi, author, year, title, publish])
+
             else:
                 key =  entry.key.lower()
                 print("Key "+key+"               \r", end="", flush=True)
@@ -177,36 +196,33 @@ def run(folderPath, fileList, fileNameOut, logProcess):
                 oldEntry = None
                 cleanTitle = cleanStringToCompare(title)
 
-                for entryOut in bibDataOut.entries.values():
-                    if (doi != ''):
-                        doiOut = getEntryDOIStr(entryOut)
-                        if (doiOut != '' and doi == doiOut):
-                            oldEntry = entryOut
-                            break
-                    
-                    cleanOutTitle = cleanStringToCompare(entryOut.fields['title'])
-                    if (cleanTitle == cleanOutTitle):
-                        year = int(str(entry.fields['year']))
-                        yearOut = int(str(entryOut.fields['year']))
+                if (doi != '' and doi in doiIndex):
+                    oldEntry = doiIndex[doi]
+                else:
+                    for entryOut in titleIndex.get(cleanTitle, []):
+                        yearOut = getEntryYearStr(entryOut)
+                        if (year == '' or yearOut == ''):
+                            continue
                         diff = abs(year-yearOut)
                         if (diff==0):
                             oldEntry = entryOut
+                            break
                         elif (diff==1 or diff==2):
                             try:
                                 lastname = unidecode.unidecode(entry.persons['author'][0].last_names[0]).lower()
                             except :
                                 lastname = ""
-                                
+
                             try:
                                 lastNameOut = unidecode.unidecode(entryOut.persons['author'][0].last_names[0]).lower()
                             except :
                                 lastNameOut = ""
-                                
+
                             try:
                                 firstName = unidecode.unidecode(entry.persons['author'][0].firstNames[0]).lower()
                             except :
                                 firstName = ""
-                                
+
                             try:
                                 firstNameOut = unidecode.unidecode(entryOut.persons['author'][0].firstNames[0]).lower()
                             except :
@@ -216,8 +232,6 @@ def run(folderPath, fileList, fileNameOut, logProcess):
                                 oldEntry = entryOut
                                 break
 
-
-  
                 if (oldEntry != None):
                     duplicates = duplicates + 1
 
@@ -234,10 +248,22 @@ def run(folderPath, fileList, fileNameOut, logProcess):
 
                     bibDataOut.entries[oldEntry.key] = mergeEntry(oldEntry, entry)
 
+                    # mergeEntry() can cause oldEntry to acquire a DOI it
+                    # didn't have before (copying any field novo has that
+                    # original is missing) -- index it now so a future
+                    # duplicate sharing that DOI can still be found.
+                    mergedDoi = getEntryDOIStr(oldEntry)
+                    if (mergedDoi != ''):
+                        doiIndex[mergedDoi] = oldEntry
+
                 else:
                     while (key in bibDataOut.entries.keys()):
                         key = key +"_a"
                     bibDataOut.entries[key] = entry
+
+                    if (doi != ''):
+                        doiIndex[doi] = entry
+                    titleIndex.setdefault(cleanTitle, []).append(entry)
 
     print("                                                     ")
     print("Total:\t\t", total)
@@ -245,6 +271,7 @@ def run(folderPath, fileList, fileNameOut, logProcess):
     print("No Author:\t", withoutAuthor)
     print("No Year:\t", withoutYear)
     print("No Publisher:\t", withoutJornal)
+    print("No Title:\t", withoutTitle)
 
     print("Duplicates:", duplicates, "| Merged:",mergedCont)
     print("Final:\t\t", len(bibDataOut.entries))
@@ -275,26 +302,4 @@ def run(folderPath, fileList, fileNameOut, logProcess):
     if logProcess:
         fRemoved.close()
         fFinal.close()
-
-
-#=============================================================================
-# construct the argument parser and parse the arguments
-# ap = argparse.ArgumentParser()
-# ap.add_argument("-p", "--folderPath", required=True, help="Bib files folder path")
-# ap.add_argument("-f", "--fileList", nargs='*', required=False, help='bib file name list, e.g. -files IEEE.bib ACM.bib science.bib Springer.bib')
-# ap.add_argument("-o", "--fileNameOut", required=False, help="File name of merged file")
-# ap.add_argument("-l", "--logProcess", required=False, help="Log processing to csv files", action='store_true')
-
-# args = vars(ap.parse_args())
-
-# print("--folderPath\t",args["folderPath"])
-# print("--fileNameOut\t",args["fileNameOut"])
-# print("--fileList\t",args["fileList"])
-# print("--logProcess\t",args["logProcess"])
-
-# run(args["folderPath"], args["fileList"], args["fileNameOut"], args["logProcess"])
-
-#python BibFilesMerge.py -p "Revisao\resultados pesquisas" -o "MyFile.bib" -f IEEE.bib ACM.bib science.bib Springer.bib
-    
-#python BibFilesMerge.py -p "Revisao\resultados pesquisas" -f IEEE.bib ACM.bib science.bib Springer.bib -o "MyFile.bib" 
 
