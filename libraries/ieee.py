@@ -8,8 +8,13 @@ import numpy as np
 import tqdm
 from selenium.webdriver.common.by import By
 
-from .base import LibraryCrawler
+from .base import LibraryBlockedError, LibraryCrawler
 from .utils import getElement, getFileNameOutput, isExactDate, print_debug, save_screenshot
+
+# Exact heading IEEE Xplore's bot-detection page shows instead of real results
+# once it rate-limits/blocks this session's requests (confirmed live via
+# screenshot: "Unusual Traffic Detected (Error 418)").
+BLOCKED_PAGE_MARKER = "Unusual Traffic Detected"
 
 
 class IEEECrawler(LibraryCrawler):
@@ -124,6 +129,13 @@ class IEEECrawler(LibraryCrawler):
 
         time.sleep(random.uniform(5,20))
 
+        if BLOCKED_PAGE_MARKER in driver.page_source:
+            raise LibraryBlockedError(
+                f'IEEE Xplore returned its "{BLOCKED_PAGE_MARKER}" bot-detection page instead of search '
+                f"results for {toOpen} -- this session's requests are being rate-limited/blocked by IEEE, "
+                "not a crawler bug."
+            )
+
         #Click SELECT ALL to export all papers
         found = False
         for e in driver.find_elements(by=By.CLASS_NAME, value="results-actions-selectall"):
@@ -236,6 +248,13 @@ class IEEECrawler(LibraryCrawler):
         time.sleep(7)
 
         save_screenshot(driver, infos)
+
+        if BLOCKED_PAGE_MARKER in driver.page_source:
+            raise LibraryBlockedError(
+                f'IEEE Xplore returned its "{BLOCKED_PAGE_MARKER}" bot-detection page instead of search '
+                f"results for {url} -- this session's requests are being rate-limited/blocked by IEEE, not "
+                "a crawler bug."
+            )
 
         searchResultCount = -1
         successElement, element = getElement(driver, by=By.CLASS_NAME, value="Dashboard-header", number=0)

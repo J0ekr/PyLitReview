@@ -36,6 +36,16 @@ class Library(Enum):
     Scopus = 4
 
 
+class LibraryBlockedError(Exception):
+    """
+    Raised by a crawler's save_results when the library's own site returns a
+    bot-detection/rate-limit page instead of real results (e.g. IEEE Xplore's
+    "Unusual Traffic Detected" page), so the caller can stop hammering that
+    library instead of burning through every remaining row as a guaranteed,
+    silent failure.
+    """
+
+
 class LibraryCrawler(ABC):
     """
     Interface every library crawler must implement so crawl() in pylitreview.py can treat them interchangeably via the CRAWLERS registry.

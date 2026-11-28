@@ -6,7 +6,8 @@ import pandas as pd
 import tqdm
 
 import pylitreview
-from libraries import parse_search_where, serialize_search_where
+from libraries import LibraryBlockedError, parse_search_where, serialize_search_where
+from libraries.utils import print_debug
 from pylitreview import Library
 
 MAP_LIBRARY = {
@@ -55,14 +56,30 @@ def run_job(file_job, output_folder_bib, headless=True):
     df_job.Library = df_job.Library.map(MAP_LIBRARY)
     df_job.SearchWhere = df_job.SearchWhere.apply(parse_search_where)
 
+    blocked_libraries = set()
+
     for i, row in tqdm.tqdm(df_job.iterrows(), total=len(df_job), desc="Searches in job"):
         if row.Done != "":
+            continue
+
+        if row.Library in blocked_libraries:
             continue
 
         infos = row.to_dict()
         infos["Keyword"] = [infos[k] for k in infos if k.startswith("Key")]
 
-        success, url, search_result_count = pylitreview.crawl(infos, output_folder_bib, headless=headless)
+        try:
+            success, url, search_result_count = pylitreview.crawl(infos, output_folder_bib, headless=headless)
+        except LibraryBlockedError as e:
+            blocked_libraries.add(row.Library)
+            print_debug(
+                f"Error: {row.Library} blocked this session ({e}). Skipping all remaining {row.Library} rows "
+                "in this job run -- re-run the job later (e.g. after a cooldown, on a different network, or "
+                "with an official API key) to pick them up.",
+                0,
+            )
+            continue
+
         df_job.loc[i, "Url"] = url
         if success:
             df_job.loc[i, "Done"] = True
