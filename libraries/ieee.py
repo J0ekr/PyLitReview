@@ -17,6 +17,31 @@ from .utils import getElement, getFileNameOutput, isExactDate, print_debug, save
 BLOCKED_PAGE_MARKER = "Unusual Traffic Detected"
 
 
+def _dismiss_cookie_banner(driver):
+    """
+    IEEE Xplore shows an Osano cookie-consent banner on every fresh session
+    (confirmed live: a button with class 'osano-cm-accept-all', text
+    "Accept All") that physically overlays the page and intercepts clicks on
+    content underneath it (e.g. "Select All on Page") until dismissed. Since
+    this crawler always gets a fresh temp Chrome profile, it reappears every
+    run, not just on a site's first-ever visit -- so this must be called
+    after every fresh page load that's about to click something, not just
+    once ever.
+
+    Best-effort: swallows its own click failure (e.g. the banner is present
+    but mid-animation and not yet interactable) rather than raising, since
+    failing to dismiss it shouldn't itself abort the caller's real action --
+    better to let that real click get its own fair attempt (and its own,
+    properly-handled failure) than crash here over a nicety.
+    """
+    for e in driver.find_elements(by=By.CLASS_NAME, value="osano-cm-accept-all"):
+        try:
+            e.click()
+        except Exception:
+            pass
+        break
+
+
 class IEEECrawler(LibraryCrawler):
     """
     `queryText` is built as an IEEE Xplore Command Search query, not just raw field:"value" pairs -- see https://ieeexplore.ieee.org help > Searching > Search Examples for the authoritative reference. Relevant rules:
@@ -34,8 +59,28 @@ class IEEECrawler(LibraryCrawler):
     # No confirmed tag exists for "Keywords" -- it's dropped from the OR-group.
     FIELD_CODES = {"Title": "Document%20Title", "Abstract": "Abstract"}
 
+    # No human interaction is ever needed for IEEE (unlike Scopus's manual
+    # sign-in), so pylitreview.setupCrawler hides this crawler's Chrome
+    # window right after creating it -- see HIDE_WINDOW on LibraryCrawler.
+    HIDE_WINDOW = True
+
     def configure_chrome_options(self, options, headless=True):
-        super().configure_chrome_options(options, headless)
+        # Deliberately NOT headless, regardless of the `headless` flag --
+        # confirmed live that IEEE Xplore's bot detection blocks headless
+        # Chrome specifically: a fresh headless session (both the legacy
+        # `headless` and newer `headless=new` modes) gets its very first
+        # request blocked with IEEE's "Unusual Traffic Detected" page, while
+        # an otherwise-identical, visible Selenium-controlled Chrome window
+        # hitting the exact same URL is never blocked. Not a generic
+        # IP/rate-limit issue -- it reproduces instantly, regardless of how
+        # much prior traffic this session has sent.
+        #
+        # (A `--window-position` far off-screen does NOT work around the
+        # multi-hour visible window this implies -- confirmed live that
+        # macOS clamps a window back onto a real display if it would be
+        # entirely off every connected screen. HIDE_WINDOW above is the
+        # actual fix: hide the specific OS process by PID after launch,
+        # the same mechanism as Cmd+H, which stays fully drivable.)
         options.add_argument("disable-gpu")
 
     def _get_range_param(self, infos):
@@ -129,6 +174,8 @@ class IEEECrawler(LibraryCrawler):
 
         time.sleep(random.uniform(5,20))
 
+        _dismiss_cookie_banner(driver)
+
         if BLOCKED_PAGE_MARKER in driver.page_source:
             raise LibraryBlockedError(
                 f'IEEE Xplore returned its "{BLOCKED_PAGE_MARKER}" bot-detection page instead of search '
@@ -148,14 +195,17 @@ class IEEECrawler(LibraryCrawler):
         time.sleep(5)
 
         # Find EXPORT and open the overlay
+        # (class confirmed live: IEEE renamed this button's class from
+        # xpl-toggle-btn to xpl-btn-primary at some point since this was
+        # last verified -- site markup drift, not a crawler bug)
         found = False
-        for e in driver.find_elements(by=By.CLASS_NAME, value="xpl-toggle-btn"):
+        for e in driver.find_elements(by=By.CLASS_NAME, value="xpl-btn-primary"):
             if e.text == "Export":
                 found = True
                 e.click()
                 break
         if not found:
-            print_debug("Warning: element not found 'Select All on Page'", 2)
+            print_debug("Warning: element not found 'Export'", 2)
             return False, ""
         time.sleep(random.uniform(2,7))
 
@@ -247,6 +297,7 @@ class IEEECrawler(LibraryCrawler):
         driver.get(url)
         time.sleep(7)
 
+        _dismiss_cookie_banner(driver)
         save_screenshot(driver, infos)
 
         if BLOCKED_PAGE_MARKER in driver.page_source:

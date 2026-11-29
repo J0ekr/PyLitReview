@@ -4,11 +4,17 @@ import glob
 
 import pandas as pd
 import tqdm
+from selenium.common.exceptions import InvalidSessionIdException, NoSuchWindowException
 
 import pylitreview
 from libraries import LibraryBlockedError, parse_search_where, serialize_search_where
 from libraries.utils import print_debug
 from pylitreview import Library
+
+# Exceptions that mean the browser session/window itself is gone, not just a
+# single page interaction failing -- every remaining row would fail
+# identically forever if we didn't recreate the driver on these (see run_job).
+SESSION_DEAD_EXCEPTIONS = (NoSuchWindowException, InvalidSessionIdException)
 
 MAP_LIBRARY = {
     "ACM": Library.ACM,
@@ -79,6 +85,27 @@ def run_job(file_job, output_folder_bib, headless=True):
                 0,
             )
             continue
+        except SESSION_DEAD_EXCEPTIONS as e:
+            # The browser session/window itself is gone (confirmed live: this
+            # cascaded through 759 straight rows in one run before this fix,
+            # since nothing ever recreated the driver) -- every remaining row
+            # would fail identically forever otherwise. Tear down and force
+            # setupCrawler to run again on the next row for this library.
+            print_debug(f"Error: {row.Library}'s browser session died ({e!r}) -- recreating the driver.", 0)
+            try:
+                pylitreview.driver.quit()
+            except Exception:
+                pass
+            pylitreview.globalLastLibrary = None
+            continue
+        except Exception as e:
+            # A single row's unexpected failure (a flaky page interaction, an
+            # unhandled site quirk, ...) must not take down a multi-hour run
+            # over 2400 rows -- log it and move on to the next row, the same
+            # way an unsuccessful save_results() (success=False) already does.
+            # It stays un-Done, so a later re-run still picks it up.
+            print_debug(f"Error: row {i} ({row.Library}, {infos['Keyword']}) raised {e!r} -- skipping it.", 0)
+            continue
 
         df_job.loc[i, "Url"] = url
         if success:
@@ -101,8 +128,9 @@ def main():
         "--headless",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Run Chrome headless (default: on; pass --no-headless to watch it run). Scopus always runs "
-        "visibly regardless of this flag, since its export flow needs a real, interactive sign-in.",
+        help="Run Chrome headless (default: on; pass --no-headless to watch it run). Scopus and IEEE both "
+        "always run visibly regardless of this flag -- Scopus's export flow needs a real, interactive "
+        "sign-in, and IEEE Xplore's bot detection blocks headless Chrome specifically.",
     )
     args = parser.parse_args()
 

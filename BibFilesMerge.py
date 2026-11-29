@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+import argparse
+import glob
 import os
 import re
 import sys
@@ -302,4 +304,47 @@ def run(folderPath, fileList, fileNameOut, logProcess):
     if logProcess:
         fRemoved.close()
         fFinal.close()
+
+
+#=============================================================
+def main():
+    parser = argparse.ArgumentParser(
+        description="Merge and deduplicate raw .bib files downloaded by PyLitReview into one bibliography."
+    )
+    parser.add_argument(
+        "folder",
+        help="Folder containing the input .bib files; the merged output and (with --log) the removed/final "
+        "CSV logs are written here too.",
+    )
+    parser.add_argument(
+        "--files",
+        nargs="+",
+        default=None,
+        help="Input .bib filenames, relative to --folder (default: every *.bib file in --folder except "
+        "--output).",
+    )
+    parser.add_argument("--output", default="merged.bib", help="Output filename, written inside --folder (default: merged.bib).")
+    parser.add_argument(
+        "--log",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Write BibFilesMerge_removed.csv/_final.csv alongside the output (default: on).",
+    )
+    args = parser.parse_args()
+
+    file_list = args.files
+    if file_list is None:
+        file_list = sorted(
+            os.path.basename(f)
+            for f in glob.glob(os.path.join(args.folder, "*.bib"))
+            if os.path.basename(f) != args.output
+        )
+        if not file_list:
+            parser.error(f"No .bib files found in {args.folder!r} (and --files was not given)")
+
+    run(args.folder, file_list, args.output, args.log)
+
+
+if __name__ == "__main__":
+    main()
 

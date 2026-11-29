@@ -51,6 +51,14 @@ class LibraryCrawler(ABC):
     Interface every library crawler must implement so crawl() in pylitreview.py can treat them interchangeably via the CRAWLERS registry.
     """
 
+    # When this crawler's configure_chrome_options forces a non-headless
+    # window (see IEEECrawler), set this True so pylitreview.setupCrawler
+    # hides that window from the UI right after creating it (no human ever
+    # needs to see or interact with it). Leave False (the default) for a
+    # crawler whose non-headless window a person DOES need to see/use, e.g.
+    # ScopusCrawler's manual sign-in.
+    HIDE_WINDOW = False
+
     @abstractmethod
     def build_search_url(self, infos):
         """
@@ -70,7 +78,8 @@ class LibraryCrawler(ABC):
         """
         Add any library-specific Chrome options. Headless by default; a
         subclass overrides to add its own extra options, or to force
-        non-headless regardless of `headless` (e.g. Scopus's sign-in flow).
+        non-headless regardless of `headless` (e.g. Scopus's sign-in flow, or
+        IEEE's bot detection blocking headless Chrome specifically).
         """
         if headless:
             options.add_argument('headless')

@@ -1,4 +1,6 @@
 import os
+import platform
+import subprocess
 
 from selenium import webdriver
 
@@ -7,6 +9,83 @@ from libraries.utils import print_debug
 
 globalLastLibrary = None
 driver = None
+
+
+def _frontmost_app():
+    """macOS-only best-effort lookup of the currently-active app; None on any other platform or failure."""
+    if platform.system() != "Darwin":
+        return None
+    try:
+        result = subprocess.run(
+            [
+                "osascript",
+                "-e",
+                'tell application "System Events" to get name of first application process whose frontmost is true',
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return result.stdout.strip() or None
+    except Exception:
+        return None
+
+
+def _restore_focus(previous_app):
+    """
+    Best-effort: hand OS focus back to whatever app was active before a
+    non-headless Chrome window grabbed it on launch (IEEE/Scopus can't run
+    headless -- see their configure_chrome_options -- so every real window
+    they open steals focus on creation; this is a pure UX nicety and never
+    worth failing the crawl over if it doesn't work).
+    """
+    if not previous_app or platform.system() != "Darwin":
+        return
+    try:
+        subprocess.run(
+            ["osascript", "-e", f'tell application "{previous_app}" to activate'],
+            capture_output=True,
+            timeout=5,
+        )
+    except Exception:
+        pass
+
+
+def _hide_window(driver):
+    """
+    Hide this driver's Chrome window from the UI entirely (the same effect
+    as Cmd+H -- the process keeps running and stays fully drivable, it's
+    just not shown or in the way). Only called for a crawler whose
+    HIDE_WINDOW is True (see LibraryCrawler) -- i.e. a crawler forced
+    non-headless purely to dodge bot detection (IEEE), with no person ever
+    needing to see or use the window, unlike Scopus's manual sign-in.
+
+    A `--window-position` far off-screen does NOT achieve this: confirmed
+    live that macOS snaps a window back onto a real display if it would be
+    entirely off every connected screen. Hiding the actual OS process by PID
+    (found by walking from chromedriver's own PID to the Chrome child
+    process it launched) is what actually works. macOS-only, best-effort --
+    never worth failing the crawl over if this doesn't work.
+    """
+    if platform.system() != "Darwin":
+        return
+    try:
+        chromedriver_pid = driver.service.process.pid
+        children = subprocess.run(
+            ["pgrep", "-P", str(chromedriver_pid)], capture_output=True, text=True, timeout=5
+        ).stdout.split()
+        for pid in children:
+            subprocess.run(
+                [
+                    "osascript",
+                    "-e",
+                    f'tell application "System Events" to set visible of (first process whose unix id is {pid}) to false',
+                ],
+                capture_output=True,
+                timeout=5,
+            )
+    except Exception:
+        pass
 
 
 def setupCrawler(targetLibrary, outputFolderBib, headless=True):
@@ -20,10 +99,14 @@ def setupCrawler(targetLibrary, outputFolderBib, headless=True):
     outputFolderBib : str
         The output folder for the bib files
     headless : bool
-        Run Chrome headless (default True). Scopus ignores this and always
-        runs visibly, regardless of the value passed here -- see
-        ScopusCrawler.configure_chrome_options.
+        Run Chrome headless (default True). Scopus and IEEE both ignore this
+        and always run visibly, regardless of the value passed here -- see
+        ScopusCrawler.configure_chrome_options (interactive sign-in) and
+        IEEECrawler.configure_chrome_options (IEEE's bot detection blocks
+        headless Chrome specifically).
     """
+    previous_app = _frontmost_app()
+
     options = webdriver.ChromeOptions()
     options.add_argument('window-size=1920,1080')
 
@@ -32,6 +115,10 @@ def setupCrawler(targetLibrary, outputFolderBib, headless=True):
     p = {"download.default_directory": outputFolderBib}
     options.add_experimental_option("prefs", p)
     driver = webdriver.Chrome(options=options)
+
+    _restore_focus(previous_app)
+    if CRAWLERS[targetLibrary].HIDE_WINDOW:
+        _hide_window(driver)
 
     # Needed for non-headless runs: a webdriver-controlled, non-headless Chrome
     # session silently drops downloads (no dialog, no exception -- the click
